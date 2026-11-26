@@ -135,7 +135,8 @@ public class FullDetailsFragment extends Fragment implements RecordingIndicatorV
     private RowsSupportFragment mRowsFragment;
     private MutableObjectAdapter<Row> mRowsAdapter;
     // Personal fork: the series page's Seasons and Episodes rows (FullSeasons), and the guard against stale loads
-    private SeasonsRowsController<FullDetailsFragment> seasonsRows = null;
+    // Personal fork: package-private, so the server action Get series can confirm with its seasons (runAction)
+    SeasonsRowsController<FullDetailsFragment> seasonsRows = null;
     private final SeasonsLoadGuard seasonsLoadGuard = new SeasonsLoadGuard();
 
     private MyDetailsOverviewRowPresenter mDorPresenter;
@@ -535,7 +536,8 @@ public class FullDetailsFragment extends Fragment implements RecordingIndicatorV
 
     protected void addAdditionalRows(MutableObjectAdapter<Row> adapter) {
         Timber.d("Item type: %s", mBaseItem.getType().toString());
-        // Personal fork: a rebuilt page starts its own seasons load
+        // Personal fork: a rebuilt page starts its own seasons load (and the old rows stop polling)
+        if (seasonsRows != null) seasonsRows.stop();
         seasonsRows = null;
         seasonsLoadGuard.invalidate();
 
@@ -1164,6 +1166,11 @@ public class FullDetailsFragment extends Fragment implements RecordingIndicatorV
     @Override
     public void onSeasonsRowsAddedBelowButtons() {
         if (rowsBelowButtonsFocus.onRowsAdded(mRowsAdapter == null ? 0 : mRowsAdapter.size())) selectRowBelowButtons();
+    }
+
+    @Override
+    public void onSeasonsGot() {
+        FullDetailsFragmentHelperKt.refreshServerActions(this);
     }
 
     private void handleResumeButtonAndFocus(BaseItemDto nextUpEpisode) {

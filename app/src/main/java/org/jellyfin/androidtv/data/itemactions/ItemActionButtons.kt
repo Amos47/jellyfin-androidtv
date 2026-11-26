@@ -2,12 +2,14 @@ package org.jellyfin.androidtv.data.itemactions
 
 import androidx.annotation.DrawableRes
 import org.jellyfin.androidtv.R
+import org.jellyfin.sdk.model.api.BaseItemKind
 import java.util.UUID
 
 const val ITEM_ACTION_KIND_PLAY_QUEUE = "play-queue"
 const val ITEM_ACTION_KIND_TOGGLE = "toggle"
 const val ITEM_ACTION_KIND_REQUEST = "request"
 const val ITEM_ACTION_WATCH_TRAILER = "watch-trailer"
+const val ITEM_ACTION_DOWNLOAD = "download"
 const val ITEM_ACTION_ICON_TRAILER = "trailer"
 const val ITEM_ACTION_ICON_BOOKMARK = "bookmark"
 const val ITEM_ACTION_ICON_DOWNLOAD = "download"
@@ -51,6 +53,13 @@ fun actionIcon(action: ItemAction): Int = when (action.icon) {
 
 /** Whether a press on [action] does anything: false only when the server disabled it (a film already requested). */
 fun isPressable(action: ItemAction): Boolean = action.enabled != false
+
+/**
+ * Whether a press on [action] asks first: a show's Download is the server's "Get series" (same id), which always
+ * confirms with the seasons it would get. A film's Download runs straight away, as before.
+ */
+fun confirmsGetSeries(type: BaseItemKind?, action: ItemAction): Boolean =
+	type == BaseItemKind.SERIES && action.id == ITEM_ACTION_DOWNLOAD
 
 /**
  * Picks the item page button to focus after the buttons change: the [focused] button while it is still in [buttons]
@@ -106,16 +115,17 @@ fun shouldTakeFocus(hasFocus: Boolean, focusAttached: Boolean, focusInRow: Boole
 /**
  * Pairs each of [buttons] with its new action after a press: the action with the same id in [refreshed] (the page's
  * actions fetched again after the POST), or [posted] (the POST's answer) for the action that was pressed. One press can
- * change other actions too (a Download also saves the title, so Save turns on). Buttons whose action isn't answered,
+ * change other actions too (a Download also saves the title, so Save turns on). [posted] is null for a refetch
+ * without a press of these buttons (a Get from the show page's seasons). Buttons whose action isn't answered,
  * or that have no action ([actionOf] null), are left out and keep what they show.
  */
 fun <B> actionUpdatesById(
 	buttons: List<B>,
 	actionOf: (B) -> ItemAction?,
 	refreshed: List<ItemAction>,
-	posted: ItemAction,
+	posted: ItemAction?,
 ): List<Pair<B, ItemAction>> {
-	val byId = refreshed.associateBy { it.id } + (posted.id to posted)
+	val byId = refreshed.associateBy { it.id } + listOfNotNull(posted?.let { it.id to it })
 	return buttons.mapNotNull { button ->
 		val id = actionOf(button)?.id ?: return@mapNotNull null
 		byId[id]?.let { button to it }

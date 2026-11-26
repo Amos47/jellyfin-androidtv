@@ -79,4 +79,10 @@
 	<string name="series_get_confirm_season">Get season %1$d?</string>
 	<string name="series_get_confirm_all">Get all %1$d seasons?</string>
 	<string name="series_get_confirm_missing">Get %1$d missing seasons?</string>
+	<string name="series_get_confirm_whole">Get the whole series?</string>
+	<string name="series_get_confirm_button">Get series</string>
+	<string name="season_get_failed_status">Couldn\'t get season %1$d: the server answered %2$d. Try again later.</string>
+	<string name="series_get_failed_status">Couldn\'t get the series: the server answered %1$d. Try again later.</string>
+	<string name="season_get_failed">Couldn\'t get season %1$d: %2$s</string>
+	<string name="series_get_failed">Couldn\'t get the series: %1$s</string>
 </resources>

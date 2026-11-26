@@ -1,12 +1,19 @@
 package org.jellyfin.androidtv.ui.itemdetail.seasons
 
+import android.app.AlertDialog
+import android.os.Handler
+import android.os.Looper
+import android.widget.Toast
 import androidx.fragment.app.Fragment
 import androidx.leanback.widget.ClassPresenterSelector
 import androidx.leanback.widget.HeaderItem
 import androidx.leanback.widget.ListRow
 import androidx.leanback.widget.Row
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -40,6 +47,45 @@ interface SeasonsRowsPage {
 
 	/** The rows were just added below the details row: if its buttons can't take focus, the first new row selects. */
 	fun onSeasonsRowsAddedBelowButtons()
+
+	/** A Get from these rows went through (or failed) and the seasons reloaded: the action buttons follow. */
+	fun onSeasonsGot()
+}
+
+/** The app's alert dialogs (as the page's delete confirmation) and a toast while the page is in front. */
+class SeasonGetsDialogs(private val fragment: Fragment) : SeasonGetsUi {
+	override fun choose(title: String?, choices: List<TapChoice>, onChoice: (TapChoice) -> Unit) {
+		val context = fragment.context ?: return
+		AlertDialog.Builder(context)
+			.apply { if (title != null) setTitle(title) }
+			.setItems(choices.map { it.title.resolve(context) }.toTypedArray()) { _, which -> onChoice(choices[which]) }
+			.show()
+	}
+
+	override fun confirm(question: UiText, confirmLabel: UiText, onConfirm: () -> Unit) {
+		val context = fragment.context ?: return
+		AlertDialog.Builder(context)
+			.setTitle(question.resolve(context))
+			.setNegativeButton(R.string.episode_get_cancel, null)
+			.setPositiveButton(confirmLabel.resolve(context)) { _, _ -> onConfirm() }
+			.show()
+	}
+
+	override fun toast(text: UiText) {
+		val context = fragment.context ?: return
+		if (fragment.isResumed) Toast.makeText(context, text.resolve(context), Toast.LENGTH_LONG).show()
+	}
+}
+
+/** [PollScheduler] on the main thread. */
+class MainThreadPollScheduler : PollScheduler {
+	private val handler = Handler(Looper.getMainLooper())
+
+	override fun schedule(delayMs: Long, tick: () -> Unit): DisposableHandle {
+		val runnable = Runnable { tick() }
+		handler.postDelayed(runnable, delayMs)
+		return DisposableHandle { handler.removeCallbacks(runnable) }
+	}
 }
 
 /**
@@ -48,6 +94,8 @@ interface SeasonsRowsPage {
  * The rows go where the stock Seasons row was (after Next up); when the server doesn't answer, the stock Seasons row
  * goes there instead, as before. Focusing or clicking a season swaps the Episodes row in place, without moving focus.
  * A load only lands on the page that started it ([SeasonsLoadGuard]), and a later failure keeps the shown rows.
+ * Clicks on the status card and the dimmed episodes go to [SeasonGets], which also keeps the statuses live while the
+ * page is resumed; [stop] ends that when the page rebuilds.
  */
 class SeasonsRowsController<P>(
 	private val fragment: P,
@@ -71,10 +119,35 @@ class SeasonsRowsController<P>(
 		}
 	)
 
-	private var show: ShowSeasons? = null
+	/** The seasons the rows show; null before they land, or when the server didn't answer. */
+	var show: ShowSeasons? = null
+		private set
+	private var stopped = false
 	private val library = mutableMapOf<String, BaseItemDto>()
 	// One row item per library episode, so a refresh keeps the cards that didn't change
 	private val rowItems = mutableMapOf<UUID, BaseItemDtoBaseRowItem>()
+
+	private val gets = SeasonGets(
+		seriesId = series.id,
+		api = showSeasonsApi,
+		scope = fragment.lifecycleScope,
+		ui = SeasonGetsDialogs(fragment),
+		scheduler = MainThreadPollScheduler(),
+		show = { show },
+		reload = ::reload,
+		refreshActions = { if (fragment.isAdded) fragment.onSeasonsGot() },
+	)
+
+	// Polls only while the page is resumed; added now, so a page already resumed starts at once
+	private val lifecycleObserver = object : DefaultLifecycleObserver {
+		override fun onResume(owner: LifecycleOwner) = gets.resume()
+		override fun onPause(owner: LifecycleOwner) = gets.pause()
+		override fun onDestroy(owner: LifecycleOwner) = stop()
+	}
+
+	init {
+		fragment.lifecycle.addObserver(lifecycleObserver)
+	}
 
 	/** Asks the server for the seasons and adds the rows (or, when it doesn't answer, the stock Seasons row). */
 	fun load() {
@@ -95,20 +168,29 @@ class SeasonsRowsController<P>(
 		}
 	}
 
-	/** Asks the server again (after a Get); a failure keeps the rows as they are. */
-	fun refresh() {
-		if (show == null) return
+	/** Asks the server again (after a Get, or a poll); a failure keeps the rows as they are. */
+	private suspend fun reload() {
+		// A stopped controller's Get may still land: its reload must not take the guard from the rebuilt page's load
+		if (show == null || stopped) return
 		val load = guard.start()
-		fragment.lifecycleScope.launch {
-			val answer = withContext(Dispatchers.IO) { showSeasonsApi.fullSeasons(series.id) }
-			if (!isCurrent(load) || answer == null || answer.seasons.isEmpty()) return@launch
+		val answer = withContext(Dispatchers.IO) { showSeasonsApi.fullSeasons(series.id) }
+		if (!isCurrent(load) || answer == null || answer.seasons.isEmpty()) return
 
-			val episodes = loadLibraryEpisodes(answer, library.toMap(), all = false)
-			if (!isCurrent(load)) return@launch
-			library.putAll(episodes)
-			show = answer
-			update()
-		}
+		val episodes = loadLibraryEpisodes(answer, library.toMap(), all = false)
+		if (!isCurrent(load)) return
+		library.putAll(episodes)
+		show = answer
+		update()
+	}
+
+	/** The page's Get series button went through: the seasons reload (and poll while one is on its way). */
+	fun onSeriesGot() = gets.onSeriesGot()
+
+	/** The page rebuilt or went away: no more polling. */
+	fun stop() {
+		stopped = true
+		gets.stop()
+		fragment.lifecycle.removeObserver(lifecycleObserver)
 	}
 
 	/** Selection on the page: a focused season shows its episodes. */
@@ -136,13 +218,11 @@ class SeasonsRowsController<P>(
 		else -> false
 	}
 
-	/** The status card: Task 4 offers Get season here. */
-	@Suppress("UnusedParameter")
-	fun onStatusClicked(item: StatusItem) = Unit
+	/** The status card: its Get label gets the season. */
+	fun onStatusClicked(item: StatusItem) = gets.onStatusClicked(item)
 
-	/** A dimmed episode: Task 4 offers Get season / Get series here. */
-	@Suppress("UnusedParameter")
-	fun onMissingEpisodeClicked(item: MissingEpisode) = Unit
+	/** A dimmed episode: Get season / Get series (confirmed first), a note, or nothing. */
+	fun onMissingEpisodeClicked(item: MissingEpisode) = gets.onMissingEpisodeClicked(item)
 
 	private fun isCurrent(load: Int): Boolean =
 		guard.isCurrent(load) && fragment.isAdded && fragment.showsSeasonsRows(series.id, rows)
@@ -176,6 +256,7 @@ class SeasonsRowsController<P>(
 		rows.add(index + 1, ListRow(HeaderItem(fragment.getString(R.string.lbl_episodes)), episodesAdapter))
 
 		if (index == rows.indexOf(fragment.seasonsRowsDetailsRow()) + 1) fragment.onSeasonsRowsAddedBelowButtons()
+		gets.showChanged()
 	}
 
 	private fun update() {

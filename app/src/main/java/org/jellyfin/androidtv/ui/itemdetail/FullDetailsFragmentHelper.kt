@@ -17,6 +17,7 @@ import org.jellyfin.androidtv.data.itemactions.ItemActionsApi
 import org.jellyfin.androidtv.data.itemactions.actionButtonsFor
 import org.jellyfin.androidtv.data.itemactions.actionIcon
 import org.jellyfin.androidtv.data.itemactions.actionUpdatesById
+import org.jellyfin.androidtv.data.itemactions.confirmsGetSeries
 import org.jellyfin.androidtv.data.itemactions.focusRowsBelowButtons
 import org.jellyfin.androidtv.data.itemactions.focusTargetFor
 import org.jellyfin.androidtv.data.itemactions.shouldTakeFocus
@@ -25,8 +26,12 @@ import org.jellyfin.androidtv.data.itemactions.isPressable
 import org.jellyfin.androidtv.data.model.DataRefreshService
 import org.jellyfin.androidtv.data.repository.ItemMutationRepository
 import org.jellyfin.androidtv.data.repository.ItemRepository
+import org.jellyfin.androidtv.data.showseasons.ShowSeasonsApi
 import org.jellyfin.androidtv.preference.UserPreferences
 import org.jellyfin.androidtv.ui.TextUnderButton
+import org.jellyfin.androidtv.ui.itemdetail.seasons.SeasonGetsDialogs
+import org.jellyfin.androidtv.ui.itemdetail.seasons.UiText
+import org.jellyfin.androidtv.ui.itemdetail.seasons.getSeriesQuestion
 import org.jellyfin.androidtv.ui.navigation.Destinations
 import org.jellyfin.androidtv.ui.navigation.NavigationRepository
 import org.jellyfin.androidtv.util.TimeUtils
@@ -542,8 +547,44 @@ private const val DISABLED_ACTION_ALPHA = 0.4f
  * Runs a `toggle` (Save) or `request` (Download) action on the server, then fetches the page's actions again and shows
  * them on the page's current buttons by id: one press can change other buttons too (a Download also saves the title).
  * A failure leaves the buttons as they were and says so while the page is in front.
+ *
+ * Personal fork: a show's Download is "Get series", which asks first ([confirmGetSeries]) and then reloads the seasons.
  */
 private fun FullDetailsFragment.runAction(item: BaseItemDto, button: TextUnderButton) {
+	val action = button.tag as ItemAction
+	if (!isPressable(action)) return
+	if (confirmsGetSeries(item.type, action)) confirmGetSeries(item) { postAction(item, button) }
+	else postAction(item, button)
+}
+
+/**
+ * Personal fork: asks "Get N missing seasons?" (or the like) before the action button's Get series, with the seasons
+ * the page shows; without them it asks the server first, and "Get the whole series?" when it has no answer either.
+ */
+private fun FullDetailsFragment.confirmGetSeries(item: BaseItemDto, onConfirm: () -> Unit) {
+	val showSeasonsApi by inject<ShowSeasonsApi>()
+	val dialogs = SeasonGetsDialogs(this)
+	val confirmLabel = UiText(R.string.series_get_confirm_button)
+	val shown = seasonsRows?.show
+	if (shown != null) {
+		dialogs.confirm(getSeriesQuestion(shown), confirmLabel, onConfirm)
+		return
+	}
+
+	// A second press while the seasons are being fetched does nothing
+	if (!actionPressGate.tryStart()) return
+	lifecycleScope.launch {
+		val show = try {
+			withContext(Dispatchers.IO) { showSeasonsApi.fullSeasons(item.id) }
+		} finally {
+			actionPressGate.finish()
+		}
+		if (!isResumed || mBaseItem?.id != item.id) return@launch
+		dialogs.confirm(getSeriesQuestion(show), confirmLabel, onConfirm)
+	}
+}
+
+private fun FullDetailsFragment.postAction(item: BaseItemDto, button: TextUnderButton) {
 	val itemActionsApi by inject<ItemActionsApi>()
 	val action = button.tag as ItemAction
 	if (!isPressable(action) || !actionPressGate.tryStart()) return
@@ -567,6 +608,25 @@ private fun FullDetailsFragment.runAction(item: BaseItemDto, button: TextUnderBu
 		// The page may have rebuilt its buttons meanwhile: the answer goes to whatever buttons it shows now for this item
 		if (mBaseItem?.id != item.id) return@launch
 		actionUpdatesById(serverActionButtons.toList(), { it.tag as? ItemAction }, refreshed, posted)
+			.forEach { (serverButton, updated) -> serverButton.showAction(updated) }
+		// Personal fork: after Get series the seasons' statuses follow
+		if (confirmsGetSeries(item.type, action)) seasonsRows?.onSeriesGot()
+	}
+}
+
+/**
+ * Personal fork: fetches the page's actions again and shows them on its current buttons by id, after a Get from the
+ * show page's seasons (Get series turns "Requested"). A failure leaves the buttons as they were.
+ */
+fun FullDetailsFragment.refreshServerActions() {
+	val itemActionsApi by inject<ItemActionsApi>()
+	val item = mBaseItem ?: return
+	if (serverActionButtons.isEmpty()) return
+
+	lifecycleScope.launch {
+		val refreshed = withContext(Dispatchers.IO) { itemActionsApi.getActions(item.id) }
+		if (!isAdded || mBaseItem?.id != item.id) return@launch
+		actionUpdatesById(serverActionButtons.toList(), { it.tag as? ItemAction }, refreshed, posted = null)
 			.forEach { (serverButton, updated) -> serverButton.showAction(updated) }
 	}
 }
