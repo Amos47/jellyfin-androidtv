@@ -33,6 +33,7 @@ import org.jellyfin.androidtv.data.repository.NotificationsRepositoryImpl
 import org.jellyfin.androidtv.data.repository.UserViewsRepository
 import org.jellyfin.androidtv.data.repository.UserViewsRepositoryImpl
 import org.jellyfin.androidtv.data.service.BackgroundService
+import org.jellyfin.androidtv.data.showseasons.ShowSeasonsApi
 import org.jellyfin.androidtv.integration.dream.DreamViewModel
 import org.jellyfin.androidtv.ui.InteractionTrackerViewModel
 import org.jellyfin.androidtv.ui.itemhandling.ItemLauncher
@@ -119,6 +120,9 @@ val appModule = module {
 
 	// Personal fork: server item actions (film page buttons), see docs/discovery-api.md in the server repository
 	single { ItemActionsApi(get()) }
+
+	// Personal fork: show page with every season, see docs/discovery-api.md in the server repository
+	single { ShowSeasonsApi(get()) }
 
 	single { SocketHandler(get(), get(), get(), get(), get(), get(), get(), get(), get(), ProcessLifecycleOwner.get().lifecycle) }
 
