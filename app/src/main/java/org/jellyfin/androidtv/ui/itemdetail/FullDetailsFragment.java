@@ -56,6 +56,8 @@ import org.jellyfin.androidtv.ui.RecordPopup;
 import org.jellyfin.androidtv.ui.RecordingIndicatorView;
 import org.jellyfin.androidtv.ui.TextUnderButton;
 import org.jellyfin.androidtv.ui.browsing.BrowsingUtils;
+import org.jellyfin.androidtv.ui.itemdetail.seasons.SeasonsListRow;
+import org.jellyfin.androidtv.ui.itemdetail.seasons.SeasonsListRowPresenter;
 import org.jellyfin.androidtv.ui.itemdetail.seasons.SeasonsLoadGuard;
 import org.jellyfin.androidtv.ui.itemdetail.seasons.SeasonsRowsController;
 import org.jellyfin.androidtv.ui.itemdetail.seasons.SeasonsRowsPage;
@@ -496,6 +498,8 @@ public class FullDetailsFragment extends Fragment implements RecordingIndicatorV
             ps.addClassPresenter(MyDetailsOverviewRow.class, mDorPresenter);
             mListRowPresenter = new CustomListRowPresenter(Utils.convertDpToPixel(requireContext(), 10));
             ps.addClassPresenter(ListRow.class, mListRowPresenter);
+            // Personal fork: the Seasons row starts on the selected season
+            ps.addClassPresenter(SeasonsListRow.class, new SeasonsListRowPresenter(Utils.convertDpToPixel(requireContext(), 10)));
             mRowsAdapter = new MutableObjectAdapter<Row>(ps);
             mRowsFragment.setAdapter(mRowsAdapter);
             mRowsAdapter.add(detailsOverviewRow);

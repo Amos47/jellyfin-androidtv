@@ -32,6 +32,10 @@ data class SeasonsRowModel(
 	val seasons: List<SeasonItem>,
 	val episodes: List<EpisodesRowItem>,
 ) {
+	/** Where [selectedSeason] is in [seasons] (0 when it isn't), so D-pad focus enters the Seasons row on it. */
+	val selectedSeasonIndex: Int
+		get() = seasons.indexOfFirst { it.season.seasonNumber == selectedSeason }.coerceAtLeast(0)
+
 	companion object {
 		/**
 		 * The rows for [show] with [selectedSeason] (or the default season when that one isn't listed) open. Null when
@@ -66,6 +70,17 @@ data class SeasonsRowModel(
 		private fun EpisodeInfo.libraryItem(library: Map<String, BaseItemDto>): BaseItemDto? =
 			if (state == ON_SERVER) itemId?.let { library[libraryKey(it)] } else null
 	}
+}
+
+/**
+ * What makes two Episodes row cards the same card across a reload: the status card is always the same one, and an
+ * episode is the same by its number, whether it is missing, coming or now in the library. A reload then changes cards in
+ * place instead of replacing them, so focus stays where it was.
+ */
+fun episodesRowKey(item: EpisodesRowItem): Any = when (item) {
+	is StatusItem -> "status"
+	is LibraryEpisode -> item.item.indexNumber?.let { "episode $it" } ?: "item ${item.item.id}"
+	is MissingEpisode -> item.episode.episodeNumber?.let { "episode $it" } ?: "missing ${item.episode.name}"
 }
 
 /** The key the server's `ItemId` (32 hex characters) and a library id share: no dashes, lower case. */

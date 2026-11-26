@@ -167,6 +167,40 @@ class SeasonsRowModelTests : FunSpec({
 		missingLibraryEpisodeIds(show, libraryEpisodesById(listOf(known))) shouldContainExactly listOf(unknown)
 	}
 
+	test("The Seasons row opens on the selected season, so D-pad focus enters it there") {
+		val show = ShowSeasons(
+			seasons = listOf(season(1, "notOnServer"), season(2, "onServer", onServer = 4), season(3, "notOnServer")),
+		)
+
+		SeasonsRowModel.build(show, emptyMap(), null, en)!!.selectedSeasonIndex shouldBe 1
+		SeasonsRowModel.build(show, emptyMap(), 3, en)!!.selectedSeasonIndex shouldBe 2
+		SeasonsRowModel.build(ShowSeasons(), emptyMap(), null, en)!!.selectedSeasonIndex shouldBe 0
+	}
+
+	context("episodesRowKey") {
+		val missing = MissingEpisode(episode(2, "notOnServer"), season(4, "notOnServer"), EpisodeRow(true, null, Tint.Grey))
+
+		test("A reload keeps each card's identity, so focus stays on the same card") {
+			val coming = missing.copy(episode = episode(2, "coming"), row = EpisodeRow(true, null, Tint.Orange))
+			val arrived = LibraryEpisode(libraryItem().copy(indexNumber = 2))
+			val status = StatusItem(season(4, "notOnServer"), StatusLine(UiText(R.string.season_not_on_server), null, null))
+			val downloading = StatusItem(season(4, "downloading"), StatusLine(UiText(R.string.season_downloading), null, null))
+
+			episodesRowKey(coming) shouldBe episodesRowKey(missing)
+			episodesRowKey(arrived) shouldBe episodesRowKey(missing)
+			episodesRowKey(downloading) shouldBe episodesRowKey(status)
+		}
+
+		test("Different episodes are different cards") {
+			val other = missing.copy(episode = episode(3, "notOnServer"))
+			val unnumbered = LibraryEpisode(libraryItem())
+
+			(episodesRowKey(other) == episodesRowKey(missing)) shouldBe false
+			(episodesRowKey(unnumbered) == episodesRowKey(missing)) shouldBe false
+			(episodesRowKey(unnumbered) == episodesRowKey(LibraryEpisode(libraryItem()))) shouldBe false
+		}
+	}
+
 	context("SeasonsLoadGuard") {
 		test("A load started before a rebuild is stale") {
 			val guard = SeasonsLoadGuard()

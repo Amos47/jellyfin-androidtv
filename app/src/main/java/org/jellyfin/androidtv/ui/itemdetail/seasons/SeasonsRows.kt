@@ -8,7 +8,9 @@ import androidx.fragment.app.Fragment
 import androidx.leanback.widget.ClassPresenterSelector
 import androidx.leanback.widget.HeaderItem
 import androidx.leanback.widget.ListRow
+import androidx.leanback.widget.ObjectAdapter
 import androidx.leanback.widget.Row
+import androidx.leanback.widget.RowPresenter
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
@@ -28,6 +30,7 @@ import org.jellyfin.androidtv.ui.itemdetail.hasSeriesChildRows
 import org.jellyfin.androidtv.ui.itemhandling.BaseItemDtoBaseRowItem
 import org.jellyfin.androidtv.ui.itemhandling.ItemRowAdapter
 import org.jellyfin.androidtv.ui.presentation.CardPresenter
+import org.jellyfin.androidtv.ui.presentation.CustomListRowPresenter
 import org.jellyfin.androidtv.ui.presentation.MutableObjectAdapter
 import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.itemsApi
@@ -77,6 +80,21 @@ class SeasonGetsDialogs(private val fragment: Fragment) : SeasonGetsUi {
 	}
 }
 
+/** The Seasons row; [selectedIndex] is the selected season's card, where D-pad focus enters the row. */
+class SeasonsListRow(header: HeaderItem, adapter: ObjectAdapter, val selectedIndex: () -> Int) : ListRow(header, adapter)
+
+/**
+ * The page's row presenter for [SeasonsListRow]: a bound Seasons row starts on the selected season instead of the first
+ * card, so moving down into it keeps the Episodes row on the season it shows.
+ */
+class SeasonsListRowPresenter(topPadding: Int) : CustomListRowPresenter(topPadding) {
+	override fun onBindRowViewHolder(holder: RowPresenter.ViewHolder, item: Any) {
+		super.onBindRowViewHolder(holder, item)
+		val row = item as? SeasonsListRow ?: return
+		(holder as? ViewHolder)?.gridView?.selectedPosition = row.selectedIndex()
+	}
+}
+
 /** [PollScheduler] on the main thread. */
 class MainThreadPollScheduler : PollScheduler {
 	private val handler = Handler(Looper.getMainLooper())
@@ -110,6 +128,8 @@ class SeasonsRowsController<P>(
 	private val userRepository by fragment.inject<UserRepository>()
 
 	private val selectedSeason = MutableStateFlow<Int?>(null)
+	// Where the selected season is in the Seasons row, which the row starts on when it binds
+	private var seasonsIndex = 0
 	private val seasonsAdapter = MutableObjectAdapter<Any>(SeasonCardPresenter(selectedSeason))
 	private val episodesAdapter = MutableObjectAdapter<Any>(
 		ClassPresenterSelector().apply {
@@ -250,9 +270,10 @@ class SeasonsRowsController<P>(
 		val model = SeasonsRowModel.build(show, library, null) ?: return
 		val index = insertIndex()
 		selectedSeason.value = model.selectedSeason
+		seasonsIndex = model.selectedSeasonIndex
 		seasonsAdapter.replaceAll(model.seasons)
 		episodesAdapter.replaceAll(model.episodes.map(::adapterItem))
-		rows.add(index, ListRow(HeaderItem(fragment.getString(R.string.lbl_seasons)), seasonsAdapter))
+		rows.add(index, SeasonsListRow(HeaderItem(fragment.getString(R.string.lbl_seasons)), seasonsAdapter) { seasonsIndex })
 		rows.add(index + 1, ListRow(HeaderItem(fragment.getString(R.string.lbl_episodes)), episodesAdapter))
 
 		if (index == rows.indexOf(fragment.seasonsRowsDetailsRow()) + 1) fragment.onSeasonsRowsAddedBelowButtons()
@@ -262,16 +283,27 @@ class SeasonsRowsController<P>(
 	private fun update() {
 		val model = SeasonsRowModel.build(show, library, selectedSeason.value) ?: return
 		selectedSeason.value = model.selectedSeason
+		seasonsIndex = model.selectedSeasonIndex
 		seasonsAdapter.replaceAll(model.seasons, areItemsTheSame = { old, new ->
 			(old as? SeasonItem)?.season?.seasonNumber == (new as? SeasonItem)?.season?.seasonNumber
 		})
-		episodesAdapter.replaceAll(model.episodes.map(::adapterItem))
+		// Same cards by episode number, so a poll that changes them leaves focus on the card it was on
+		episodesAdapter.replaceAll(model.episodes.map(::adapterItem), areItemsTheSame = { old, new ->
+			adapterKey(old) == adapterKey(new)
+		})
+	}
+
+	private fun adapterKey(item: Any): Any = when (item) {
+		is EpisodesRowItem -> episodesRowKey(item)
+		is BaseItemDtoBaseRowItem -> item.baseItem?.let { episodesRowKey(LibraryEpisode(it)) } ?: item
+		else -> item
 	}
 
 	private fun selectSeason(number: Int) {
 		if (number == selectedSeason.value) return
 		val model = SeasonsRowModel.build(show, library, number) ?: return
 		selectedSeason.value = model.selectedSeason
+		seasonsIndex = model.selectedSeasonIndex
 		episodesAdapter.replaceAll(model.episodes.map(::adapterItem))
 	}
 
