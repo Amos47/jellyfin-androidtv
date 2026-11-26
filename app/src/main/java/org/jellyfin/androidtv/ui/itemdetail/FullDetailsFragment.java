@@ -36,6 +36,7 @@ import androidx.lifecycle.Lifecycle;
 
 import org.jellyfin.androidtv.R;
 import org.jellyfin.androidtv.data.itemactions.ActionPressGate;
+import org.jellyfin.androidtv.data.itemactions.RowsBelowButtonsFocus;
 import org.jellyfin.androidtv.auth.repository.UserRepository;
 import org.jellyfin.androidtv.constant.CustomMessage;
 import org.jellyfin.androidtv.constant.QueryType;
@@ -613,11 +614,12 @@ public class FullDetailsFragment extends Fragment implements RecordingIndicatorV
             case SERIES:
                 // Personal fork: a virtual series (show discovery) or a series without children has no episodes to list
                 boolean hasChildRows = VirtualSeriesKt.getHasSeriesChildRows(mBaseItem);
+                // Personal fork: the Next up row, which the Seasons rows follow
                 Row nextUpRow = null;
                 if (hasChildRows) {
                     ItemRowAdapter nextUpAdapter = new ItemRowAdapter(requireContext(), BrowsingUtils.createSeriesGetNextUpRequest(mBaseItem.getId()), false, new CardPresenter(true, 130), adapter);
                     addItemRow(adapter, nextUpAdapter, 0, getString(R.string.lbl_next_up));
-                    nextUpRow = adapter.get(adapter.size() - 1);
+                    nextUpRow = adapter.get(adapter.size() - 1); // Personal fork
                 }
 
                 // Personal fork: every season and the selected season's episodes when the server answers FullSeasons,
@@ -800,8 +802,8 @@ public class FullDetailsFragment extends Fragment implements RecordingIndicatorV
     // Personal fork: buttons for the server's item actions, see FullDetailsFragmentHelper.addServerActions
     final List<TextUnderButton> serverActionButtons = new ArrayList<>();
     int actionsGeneration = 0;
-    // Personal fork: the button row had nothing to focus, so selectFirstRowBelowButtons let focus into the rows
-    boolean rowsBelowButtonsSelected = false;
+    // Personal fork: the button row has nothing to focus, so focus goes to the first row below it (now or when rows land)
+    final RowsBelowButtonsFocus rowsBelowButtonsFocus = new RowsBelowButtonsFocus();
     final ActionPressGate actionPressGate = new ActionPressGate();
     // Personal fork: the one pending focusDefaultButton request waiting for the button row to be attached
     View pendingFocusView = null;
@@ -810,7 +812,7 @@ public class FullDetailsFragment extends Fragment implements RecordingIndicatorV
     private void addButtons(int buttonSize) {
         BaseItemDto baseItem = mBaseItem;
         actionsGeneration++;
-        rowsBelowButtonsSelected = false;
+        rowsBelowButtonsFocus.reset(); // Personal fork
         serverActionButtons.clear();
         String buttonLabel;
         if (baseItem.getType() == BaseItemKind.SERIES) {
@@ -1134,8 +1136,13 @@ public class FullDetailsFragment extends Fragment implements RecordingIndicatorV
      * it is selected, which lets focus into the page, and it takes focus when nothing in the window has it.
      */
     void selectFirstRowBelowButtons() {
-        if (mRowsAdapter == null || mRowsAdapter.size() < 2) return;
-        rowsBelowButtonsSelected = true;
+        // Personal fork: remember the request even with no row to select yet, rows landing later take it up
+        if (!rowsBelowButtonsFocus.request(mRowsAdapter == null ? 0 : mRowsAdapter.size())) return;
+        selectRowBelowButtons();
+    }
+
+    // Personal fork: selects the first row below the buttons; it takes focus when nothing in the window has it
+    private void selectRowBelowButtons() {
         mRowsFragment.setSelectedPosition(1, false);
         View focus = requireActivity().getCurrentFocus();
         View grid = mRowsFragment.getVerticalGridView();
@@ -1156,7 +1163,7 @@ public class FullDetailsFragment extends Fragment implements RecordingIndicatorV
 
     @Override
     public void onSeasonsRowsAddedBelowButtons() {
-        if (rowsBelowButtonsSelected) selectFirstRowBelowButtons();
+        if (rowsBelowButtonsFocus.onRowsAdded(mRowsAdapter == null ? 0 : mRowsAdapter.size())) selectRowBelowButtons();
     }
 
     private void handleResumeButtonAndFocus(BaseItemDto nextUpEpisode) {

@@ -162,6 +162,34 @@ class FocusRowsBelowButtonsTests : FunSpec({
 	}
 })
 
+class RowsBelowButtonsFocusTests : FunSpec({
+	test("no buttons with only the details row: nothing to select yet, rows arriving later take focus") {
+		val focus = RowsBelowButtonsFocus()
+
+		focus.request(rowCount = 1) shouldBe false
+		focus.onRowsAdded(rowCount = 3) shouldBe true
+	}
+
+	test("no buttons with rows already there selects them now, and again when rows go in above them") {
+		val focus = RowsBelowButtonsFocus()
+
+		focus.request(rowCount = 4) shouldBe true
+		focus.onRowsAdded(rowCount = 6) shouldBe true
+	}
+
+	test("a page whose buttons take focus leaves rows arriving later alone") {
+		RowsBelowButtonsFocus().onRowsAdded(rowCount = 3) shouldBe false
+	}
+
+	test("rebuilt buttons forget the request") {
+		val focus = RowsBelowButtonsFocus()
+		focus.request(rowCount = 1)
+		focus.reset()
+
+		focus.onRowsAdded(rowCount = 3) shouldBe false
+	}
+})
+
 class ShouldTakeFocusTests : FunSpec({
 	test("nothing focused: take focus") {
 		shouldTakeFocus(hasFocus = false, focusAttached = false, focusInRow = false, rowRebuilt = false) shouldBe true

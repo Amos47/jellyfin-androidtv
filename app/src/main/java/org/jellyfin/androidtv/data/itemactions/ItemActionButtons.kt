@@ -68,6 +68,34 @@ fun <T> focusTargetFor(buttons: List<T>, focused: T?, canFocus: (T) -> Boolean):
 fun <T> focusRowsBelowButtons(buttons: List<T>, canFocus: (T) -> Boolean): Boolean = buttons.none(canFocus)
 
 /**
+ * Remembers that the item page's buttons can't take focus, so focus goes to the first row below them: now, when the
+ * page has a row below the details row, and again whenever rows are added there later (the series page's Seasons row
+ * can land after the buttons are settled, even on a page that had no other rows).
+ */
+class RowsBelowButtonsFocus {
+	private var requested = false
+
+	/** The buttons can't take focus. Returns whether a row below them can be selected now. */
+	fun request(rowCount: Int): Boolean {
+		requested = true
+		return rowCount >= MIN_ROWS
+	}
+
+	/** Rows were added right below the details row. Returns whether the first of them should be selected. */
+	fun onRowsAdded(rowCount: Int): Boolean = requested && rowCount >= MIN_ROWS
+
+	/** The buttons were rebuilt; they decide again. */
+	fun reset() {
+		requested = false
+	}
+
+	private companion object {
+		/** The details row and one row below it. */
+		const val MIN_ROWS = 2
+	}
+}
+
+/**
  * Whether the item page moves focus to its default button. It does when nothing has focus, when the focused view has
  * left the window (stale focus crashes the next D-pad press), when focus is on a button row button that is going away,
  * or when the button row was just attached or re-added. Any other focus in the window is the user's choice.
