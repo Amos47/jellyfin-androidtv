@@ -55,6 +55,9 @@ import org.jellyfin.androidtv.ui.RecordPopup;
 import org.jellyfin.androidtv.ui.RecordingIndicatorView;
 import org.jellyfin.androidtv.ui.TextUnderButton;
 import org.jellyfin.androidtv.ui.browsing.BrowsingUtils;
+import org.jellyfin.androidtv.ui.itemdetail.seasons.SeasonsLoadGuard;
+import org.jellyfin.androidtv.ui.itemdetail.seasons.SeasonsRowsController;
+import org.jellyfin.androidtv.ui.itemdetail.seasons.SeasonsRowsPage;
 import org.jellyfin.androidtv.ui.itemhandling.BaseRowItem;
 import org.jellyfin.androidtv.ui.itemhandling.ItemLauncher;
 import org.jellyfin.androidtv.ui.itemhandling.ItemRowAdapter;
@@ -105,7 +108,8 @@ import kotlin.Lazy;
 import kotlinx.serialization.json.Json;
 import timber.log.Timber;
 
-public class FullDetailsFragment extends Fragment implements RecordingIndicatorView, View.OnKeyListener {
+// Personal fork: SeasonsRowsPage for the series page's Seasons and Episodes rows
+public class FullDetailsFragment extends Fragment implements RecordingIndicatorView, View.OnKeyListener, SeasonsRowsPage {
 
     private int BUTTON_SIZE;
 
@@ -129,6 +133,9 @@ public class FullDetailsFragment extends Fragment implements RecordingIndicatorV
 
     private RowsSupportFragment mRowsFragment;
     private MutableObjectAdapter<Row> mRowsAdapter;
+    // Personal fork: the series page's Seasons and Episodes rows (FullSeasons), and the guard against stale loads
+    private SeasonsRowsController<FullDetailsFragment> seasonsRows = null;
+    private final SeasonsLoadGuard seasonsLoadGuard = new SeasonsLoadGuard();
 
     private MyDetailsOverviewRowPresenter mDorPresenter;
     MyDetailsOverviewRow mDetailsOverviewRow;
@@ -199,6 +206,8 @@ public class FullDetailsFragment extends Fragment implements RecordingIndicatorV
                 });
 
                 mRowsAdapter.clear();
+                // Personal fork: a seasons load running now would land on the cleared page
+                seasonsLoadGuard.invalidate();
                 mRowsAdapter.add(mDetailsOverviewRow);
                 //re-retrieve the schedule after giving it a second to rebuild
                 new Handler().postDelayed(new Runnable() {
@@ -525,6 +534,9 @@ public class FullDetailsFragment extends Fragment implements RecordingIndicatorV
 
     protected void addAdditionalRows(MutableObjectAdapter<Row> adapter) {
         Timber.d("Item type: %s", mBaseItem.getType().toString());
+        // Personal fork: a rebuilt page starts its own seasons load
+        seasonsRows = null;
+        seasonsLoadGuard.invalidate();
 
         if (mSeriesTimerInfo != null) {
             TvManager.getScheduleRowsAsync(this, mSeriesTimerInfo.getId(), new CardPresenter(true), adapter);
@@ -601,12 +613,18 @@ public class FullDetailsFragment extends Fragment implements RecordingIndicatorV
             case SERIES:
                 // Personal fork: a virtual series (show discovery) or a series without children has no episodes to list
                 boolean hasChildRows = VirtualSeriesKt.getHasSeriesChildRows(mBaseItem);
+                Row nextUpRow = null;
                 if (hasChildRows) {
                     ItemRowAdapter nextUpAdapter = new ItemRowAdapter(requireContext(), BrowsingUtils.createSeriesGetNextUpRequest(mBaseItem.getId()), false, new CardPresenter(true, 130), adapter);
                     addItemRow(adapter, nextUpAdapter, 0, getString(R.string.lbl_next_up));
+                    nextUpRow = adapter.get(adapter.size() - 1);
+                }
 
-                    ItemRowAdapter seasonsAdapter = new ItemRowAdapter(requireContext(), BrowsingUtils.createSeasonsRequest(mBaseItem.getId()), new CardPresenter(), adapter);
-                    addItemRow(adapter, seasonsAdapter, 1, getString(R.string.lbl_seasons));
+                // Personal fork: every season and the selected season's episodes when the server answers FullSeasons,
+                // virtual series too; else the stock Seasons row, as before. Either goes after Next up when it lands.
+                if (VirtualSeriesKt.getAsksForFullSeasons(mBaseItem)) {
+                    seasonsRows = new SeasonsRowsController<>(this, adapter, mBaseItem, nextUpRow, seasonsLoadGuard);
+                    seasonsRows.load();
                 }
 
                 //Specials
@@ -782,6 +800,8 @@ public class FullDetailsFragment extends Fragment implements RecordingIndicatorV
     // Personal fork: buttons for the server's item actions, see FullDetailsFragmentHelper.addServerActions
     final List<TextUnderButton> serverActionButtons = new ArrayList<>();
     int actionsGeneration = 0;
+    // Personal fork: the button row had nothing to focus, so selectFirstRowBelowButtons let focus into the rows
+    boolean rowsBelowButtonsSelected = false;
     final ActionPressGate actionPressGate = new ActionPressGate();
     // Personal fork: the one pending focusDefaultButton request waiting for the button row to be attached
     View pendingFocusView = null;
@@ -790,6 +810,7 @@ public class FullDetailsFragment extends Fragment implements RecordingIndicatorV
     private void addButtons(int buttonSize) {
         BaseItemDto baseItem = mBaseItem;
         actionsGeneration++;
+        rowsBelowButtonsSelected = false;
         serverActionButtons.clear();
         String buttonLabel;
         if (baseItem.getType() == BaseItemKind.SERIES) {
@@ -1114,10 +1135,28 @@ public class FullDetailsFragment extends Fragment implements RecordingIndicatorV
      */
     void selectFirstRowBelowButtons() {
         if (mRowsAdapter == null || mRowsAdapter.size() < 2) return;
+        rowsBelowButtonsSelected = true;
         mRowsFragment.setSelectedPosition(1, false);
         View focus = requireActivity().getCurrentFocus();
         View grid = mRowsFragment.getVerticalGridView();
         if (grid != null && (focus == null || !focus.isAttachedToWindow())) grid.requestFocus();
+    }
+
+    // Personal fork: SeasonsRowsPage
+    @Override
+    public boolean showsSeasonsRows(@NonNull UUID seriesId, @NonNull MutableObjectAdapter<Row> rows) {
+        return rows == mRowsAdapter && mBaseItem != null && seriesId.equals(mBaseItem.getId()) && rows.indexOf(mDetailsOverviewRow) >= 0;
+    }
+
+    @NonNull
+    @Override
+    public Row seasonsRowsDetailsRow() {
+        return mDetailsOverviewRow;
+    }
+
+    @Override
+    public void onSeasonsRowsAddedBelowButtons() {
+        if (rowsBelowButtonsSelected) selectFirstRowBelowButtons();
     }
 
     private void handleResumeButtonAndFocus(BaseItemDto nextUpEpisode) {
@@ -1234,8 +1273,11 @@ public class FullDetailsFragment extends Fragment implements RecordingIndicatorV
         public void onItemClicked(final Presenter.ViewHolder itemViewHolder, Object item,
                                   RowPresenter.ViewHolder rowViewHolder, Row row) {
 
+            // Personal fork: the Seasons and Episodes rows' own cards; their library episodes launch as today
+            if (seasonsRows != null && seasonsRows.onItemClicked(item)) return;
             if (!(item instanceof BaseRowItem)) return;
-            itemLauncher.getValue().launch((BaseRowItem) item, (ItemRowAdapter) ((ListRow) row).getAdapter(), requireContext());
+            //noinspection unchecked
+            itemLauncher.getValue().launch((BaseRowItem) item, (MutableObjectAdapter<Object>) ((ListRow) row).getAdapter(), requireContext());
         }
     }
 
@@ -1243,6 +1285,8 @@ public class FullDetailsFragment extends Fragment implements RecordingIndicatorV
         @Override
         public void onItemSelected(Presenter.ViewHolder itemViewHolder, Object item,
                                    RowPresenter.ViewHolder rowViewHolder, Row row) {
+            // Personal fork: a focused season shows its episodes
+            if (seasonsRows != null) seasonsRows.onItemSelected(item);
             if (!(item instanceof BaseRowItem)) {
                 mCurrentItem = null;
             } else {

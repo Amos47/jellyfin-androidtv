@@ -59,6 +59,14 @@ class VirtualSeriesTests : FunSpec({
 		item(BaseItemKind.SERIES, LocationType.FILE_SYSTEM, childCount = null).hasSeriesChildRows shouldBe true
 	}
 
+	test("Every series asks the server for all its seasons, virtual or not; other items don't") {
+		item(BaseItemKind.SERIES, LocationType.VIRTUAL, childCount = 0).asksForFullSeasons shouldBe true
+		item(BaseItemKind.SERIES, LocationType.FILE_SYSTEM, childCount = 0).asksForFullSeasons shouldBe true
+		item(BaseItemKind.SERIES, LocationType.FILE_SYSTEM, childCount = 3).asksForFullSeasons shouldBe true
+		item(BaseItemKind.MOVIE, LocationType.VIRTUAL).asksForFullSeasons shouldBe false
+		item(BaseItemKind.SEASON).asksForFullSeasons shouldBe false
+	}
+
 	test("Virtual films keep Watched, Favorite and their run time") {
 		item(BaseItemKind.MOVIE, LocationType.VIRTUAL).hasWatchedState shouldBe true
 		item(BaseItemKind.MOVIE, LocationType.VIRTUAL).showsRunTime shouldBe true

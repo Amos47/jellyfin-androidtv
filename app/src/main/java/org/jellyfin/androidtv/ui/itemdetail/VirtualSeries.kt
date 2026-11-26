@@ -22,6 +22,13 @@ val BaseItemDto.isVirtualSeries: Boolean
 val BaseItemDto.hasSeriesChildRows: Boolean
 	get() = !isVirtualSeries && childCount != 0
 
+/**
+ * Whether the series page asks the server for every season (FullSeasons), virtual or not: its Seasons and Episodes rows
+ * replace the stock Seasons row when the server answers, and are the only episode rows a virtual series gets.
+ */
+val BaseItemDto.asksForFullSeasons: Boolean
+	get() = type == BaseItemKind.SERIES
+
 /** Whether the item page shows its season count: not for a virtual series, which has no seasons. */
 val BaseItemDto.showsSeasonCount: Boolean
 	get() = !isVirtualSeries

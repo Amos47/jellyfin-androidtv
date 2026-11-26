@@ -1,0 +1,111 @@
+package org.jellyfin.androidtv.ui.itemdetail.seasons
+
+import org.jellyfin.androidtv.data.showseasons.EpisodeInfo
+import org.jellyfin.androidtv.data.showseasons.SeasonInfo
+import org.jellyfin.androidtv.data.showseasons.ShowSeasons
+import org.jellyfin.sdk.model.api.BaseItemDto
+import org.jellyfin.sdk.model.serializer.toUUIDOrNull
+import java.util.Locale
+import java.util.UUID
+
+// Personal fork: what the series page's Seasons and Episodes rows show, from the server's FullSeasons answer. Plain
+// Kotlin so it can be tested; SeasonsRows.kt puts it on the page.
+
+/** A card in the Seasons row. */
+data class SeasonItem(val season: SeasonInfo, val status: MenuStatus)
+
+/** A card in the Episodes row. */
+sealed interface EpisodesRowItem
+
+/** The selected season's status ("Not on your server · 22 episodes", "Get season 4"); first in the row. */
+data class StatusItem(val season: SeasonInfo, val line: StatusLine) : EpisodesRowItem
+
+/** An episode in the library: today's episode card, which plays and opens as before. */
+data class LibraryEpisode(val item: BaseItemDto) : EpisodesRowItem
+
+/** An episode the library doesn't have (or didn't return): a card from the server's still, dimmed when [row] is muted. */
+data class MissingEpisode(val episode: EpisodeInfo, val season: SeasonInfo, val row: EpisodeRow) : EpisodesRowItem
+
+data class SeasonsRowModel(
+	/** The season the Episodes row shows; null when the show has no seasons. */
+	val selectedSeason: Int?,
+	val seasons: List<SeasonItem>,
+	val episodes: List<EpisodesRowItem>,
+) {
+	companion object {
+		/**
+		 * The rows for [show] with [selectedSeason] (or the default season when that one isn't listed) open. Null when
+		 * the server didn't answer, so the page keeps its stock rows. [libraryEpisodesById] is keyed by [libraryKey].
+		 */
+		fun build(
+			show: ShowSeasons?,
+			libraryEpisodesById: Map<String, BaseItemDto>,
+			selectedSeason: Int?,
+			locale: Locale = Locale.getDefault(),
+		): SeasonsRowModel? {
+			if (show == null) return null
+
+			val selected = SeasonDisplay.defaultSeasonNumber(show, selectedSeason)
+			val season = show.seasons.firstOrNull { it.seasonNumber == selected }
+			val episodes = buildList {
+				if (season == null) return@buildList
+				SeasonDisplay.statusLine(season)?.let { add(StatusItem(season, it)) }
+				season.episodes.forEach { episode ->
+					val item = episode.libraryItem(libraryEpisodesById)
+					add(item?.let(::LibraryEpisode) ?: MissingEpisode(episode, season, SeasonDisplay.episodeRow(episode, locale)))
+				}
+			}
+
+			return SeasonsRowModel(
+				selectedSeason = selected,
+				seasons = show.seasons.map { SeasonItem(it, SeasonDisplay.menuStatus(it)) },
+				episodes = episodes,
+			)
+		}
+
+		private fun EpisodeInfo.libraryItem(library: Map<String, BaseItemDto>): BaseItemDto? =
+			if (state == ON_SERVER) itemId?.let { library[libraryKey(it)] } else null
+	}
+}
+
+/** The key the server's `ItemId` (32 hex characters) and a library id share: no dashes, lower case. */
+fun libraryKey(id: String): String = id.replace("-", "").lowercase(Locale.ROOT)
+
+fun libraryKey(id: UUID): String = libraryKey(id.toString())
+
+/** [items] keyed by [libraryKey], to match the server's episode `ItemId`s. */
+fun libraryEpisodesById(items: List<BaseItemDto>): Map<String, BaseItemDto> = items.associateBy { libraryKey(it.id) }
+
+/** The on-server episodes of [show] that [libraryEpisodesById] doesn't have, to fetch by id. */
+fun missingLibraryEpisodeIds(show: ShowSeasons, libraryEpisodesById: Map<String, BaseItemDto>): List<UUID> =
+	show.seasons.asSequence()
+		.flatMap { it.episodes }
+		.filter { it.state == ON_SERVER }
+		.mapNotNull { it.itemId }
+		.filter { libraryKey(it) !in libraryEpisodesById }
+		.mapNotNull { it.toUUIDOrNull() }
+		.distinct()
+		.toList()
+
+private const val ON_SERVER = "onServer"
+
+/**
+ * Personal fork: a page rebuild clears the rows, so a FullSeasons load only lands on the page that started it. Each
+ * [start] makes the loads before it stale.
+ */
+class SeasonsLoadGuard {
+	private var generation = 0
+
+	fun start(): Int = ++generation
+
+	fun isCurrent(load: Int): Boolean = load == generation
+
+	/** Makes the running load stale (the page is rebuilding without one). */
+	fun invalidate() {
+		generation++
+	}
+}
+
+/** Where the Seasons and Episodes rows go: after Next up when it is on the page, else right below the details row. */
+fun seasonsRowsIndex(nextUpIndex: Int, detailsIndex: Int): Int =
+	if (nextUpIndex >= 0) nextUpIndex + 1 else detailsIndex + 1

@@ -1,0 +1,238 @@
+package org.jellyfin.androidtv.ui.itemdetail.seasons
+
+import androidx.fragment.app.Fragment
+import androidx.leanback.widget.ClassPresenterSelector
+import androidx.leanback.widget.HeaderItem
+import androidx.leanback.widget.ListRow
+import androidx.leanback.widget.Row
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.jellyfin.androidtv.R
+import org.jellyfin.androidtv.auth.repository.UserRepository
+import org.jellyfin.androidtv.data.repository.ItemRepository
+import org.jellyfin.androidtv.data.showseasons.ShowSeasons
+import org.jellyfin.androidtv.data.showseasons.ShowSeasonsApi
+import org.jellyfin.androidtv.ui.browsing.BrowsingUtils
+import org.jellyfin.androidtv.ui.itemdetail.hasSeriesChildRows
+import org.jellyfin.androidtv.ui.itemhandling.BaseItemDtoBaseRowItem
+import org.jellyfin.androidtv.ui.itemhandling.ItemRowAdapter
+import org.jellyfin.androidtv.ui.presentation.CardPresenter
+import org.jellyfin.androidtv.ui.presentation.MutableObjectAdapter
+import org.jellyfin.sdk.api.client.ApiClient
+import org.jellyfin.sdk.api.client.extensions.itemsApi
+import org.jellyfin.sdk.api.client.extensions.tvShowsApi
+import org.jellyfin.sdk.model.api.BaseItemDto
+import org.koin.android.ext.android.inject
+import timber.log.Timber
+import java.util.UUID
+
+/** The series page as these rows need it (FullDetailsFragment). */
+interface SeasonsRowsPage {
+	/** Whether the page still shows [seriesId] in [rows] (not rebuilt or moved on since a load started). */
+	fun showsSeasonsRows(seriesId: UUID, rows: MutableObjectAdapter<Row>): Boolean
+
+	/** The details row (title and buttons), the top of [rows]. */
+	fun seasonsRowsDetailsRow(): Row
+
+	/** The rows were just added below the details row: if its buttons can't take focus, the first new row selects. */
+	fun onSeasonsRowsAddedBelowButtons()
+}
+
+/**
+ * Personal fork: the series page's Seasons row (every season with its status) and Episodes row (the selected season:
+ * its status card, then library episodes as today's cards and missing ones dimmed), from the server's FullSeasons.
+ * The rows go where the stock Seasons row was (after Next up); when the server doesn't answer, the stock Seasons row
+ * goes there instead, as before. Focusing or clicking a season swaps the Episodes row in place, without moving focus.
+ * A load only lands on the page that started it ([SeasonsLoadGuard]), and a later failure keeps the shown rows.
+ */
+class SeasonsRowsController<P>(
+	private val fragment: P,
+	private val rows: MutableObjectAdapter<Row>,
+	private val series: BaseItemDto,
+	/** The Next up row, which the new rows follow; null when the page has none. */
+	private val nextUpRow: Row?,
+	private val guard: SeasonsLoadGuard,
+) where P : Fragment, P : SeasonsRowsPage {
+	private val showSeasonsApi by fragment.inject<ShowSeasonsApi>()
+	private val api by fragment.inject<ApiClient>()
+	private val userRepository by fragment.inject<UserRepository>()
+
+	private val selectedSeason = MutableStateFlow<Int?>(null)
+	private val seasonsAdapter = MutableObjectAdapter<Any>(SeasonCardPresenter(selectedSeason))
+	private val episodesAdapter = MutableObjectAdapter<Any>(
+		ClassPresenterSelector().apply {
+			addClassPresenter(StatusItem::class.java, SeasonStatusCardPresenter())
+			addClassPresenter(MissingEpisode::class.java, MissingEpisodeCardPresenter())
+			addClassPresenter(BaseItemDtoBaseRowItem::class.java, CardPresenter(true, EPISODE_CARD_HEIGHT))
+		}
+	)
+
+	private var show: ShowSeasons? = null
+	private val library = mutableMapOf<String, BaseItemDto>()
+	// One row item per library episode, so a refresh keeps the cards that didn't change
+	private val rowItems = mutableMapOf<UUID, BaseItemDtoBaseRowItem>()
+
+	/** Asks the server for the seasons and adds the rows (or, when it doesn't answer, the stock Seasons row). */
+	fun load() {
+		val load = guard.start()
+		fragment.lifecycleScope.launch {
+			val answer = withContext(Dispatchers.IO) { showSeasonsApi.fullSeasons(series.id) }
+			if (!isCurrent(load)) return@launch
+			if (answer == null || answer.seasons.isEmpty()) {
+				addStockSeasonsRow()
+				return@launch
+			}
+
+			val episodes = loadLibraryEpisodes(answer, library.toMap(), all = true)
+			if (!isCurrent(load)) return@launch
+			library.putAll(episodes)
+			show = answer
+			addRows()
+		}
+	}
+
+	/** Asks the server again (after a Get); a failure keeps the rows as they are. */
+	fun refresh() {
+		if (show == null) return
+		val load = guard.start()
+		fragment.lifecycleScope.launch {
+			val answer = withContext(Dispatchers.IO) { showSeasonsApi.fullSeasons(series.id) }
+			if (!isCurrent(load) || answer == null || answer.seasons.isEmpty()) return@launch
+
+			val episodes = loadLibraryEpisodes(answer, library.toMap(), all = false)
+			if (!isCurrent(load)) return@launch
+			library.putAll(episodes)
+			show = answer
+			update()
+		}
+	}
+
+	/** Selection on the page: a focused season shows its episodes. */
+	fun onItemSelected(item: Any?) {
+		if (item is SeasonItem) selectSeason(item.season.seasonNumber)
+	}
+
+	/** A click on one of these rows' own cards; false for anything else (library episodes launch as today). */
+	fun onItemClicked(item: Any?): Boolean = when (item) {
+		is SeasonItem -> {
+			selectSeason(item.season.seasonNumber)
+			true
+		}
+
+		is StatusItem -> {
+			onStatusClicked(item)
+			true
+		}
+
+		is MissingEpisode -> {
+			onMissingEpisodeClicked(item)
+			true
+		}
+
+		else -> false
+	}
+
+	/** The status card: Task 4 offers Get season here. */
+	@Suppress("UnusedParameter")
+	fun onStatusClicked(item: StatusItem) = Unit
+
+	/** A dimmed episode: Task 4 offers Get season / Get series here. */
+	@Suppress("UnusedParameter")
+	fun onMissingEpisodeClicked(item: MissingEpisode) = Unit
+
+	private fun isCurrent(load: Int): Boolean =
+		guard.isCurrent(load) && fragment.isAdded && fragment.showsSeasonsRows(series.id, rows)
+
+	private fun insertIndex(): Int = seasonsRowsIndex(
+		nextUpIndex = nextUpRow?.let(rows::indexOf) ?: -1,
+		detailsIndex = rows.indexOf(fragment.seasonsRowsDetailsRow()),
+	)
+
+	private fun addStockSeasonsRow() {
+		if (!series.hasSeriesChildRows) return
+		val seasons = ItemRowAdapter(
+			fragment.requireContext(),
+			BrowsingUtils.createSeasonsRequest(series.id),
+			CardPresenter(),
+			rows,
+		)
+		val row = ListRow(HeaderItem(1, fragment.getString(R.string.lbl_seasons)), seasons)
+		rows.add(insertIndex(), row)
+		seasons.setRow(row)
+		seasons.Retrieve()
+	}
+
+	private fun addRows() {
+		val model = SeasonsRowModel.build(show, library, null) ?: return
+		val index = insertIndex()
+		selectedSeason.value = model.selectedSeason
+		seasonsAdapter.replaceAll(model.seasons)
+		episodesAdapter.replaceAll(model.episodes.map(::adapterItem))
+		rows.add(index, ListRow(HeaderItem(fragment.getString(R.string.lbl_seasons)), seasonsAdapter))
+		rows.add(index + 1, ListRow(HeaderItem(fragment.getString(R.string.lbl_episodes)), episodesAdapter))
+
+		if (index == rows.indexOf(fragment.seasonsRowsDetailsRow()) + 1) fragment.onSeasonsRowsAddedBelowButtons()
+	}
+
+	private fun update() {
+		val model = SeasonsRowModel.build(show, library, selectedSeason.value) ?: return
+		selectedSeason.value = model.selectedSeason
+		seasonsAdapter.replaceAll(model.seasons, areItemsTheSame = { old, new ->
+			(old as? SeasonItem)?.season?.seasonNumber == (new as? SeasonItem)?.season?.seasonNumber
+		})
+		episodesAdapter.replaceAll(model.episodes.map(::adapterItem))
+	}
+
+	private fun selectSeason(number: Int) {
+		if (number == selectedSeason.value) return
+		val model = SeasonsRowModel.build(show, library, number) ?: return
+		selectedSeason.value = model.selectedSeason
+		episodesAdapter.replaceAll(model.episodes.map(::adapterItem))
+	}
+
+	private fun adapterItem(item: EpisodesRowItem): Any = when (item) {
+		is LibraryEpisode -> rowItems.getOrPut(item.item.id) { BaseItemDtoBaseRowItem(item.item) }
+		else -> item
+	}
+
+	/**
+	 * The library's episodes of the series, the way the stock season page asks for them, once per series ([all]);
+	 * then by id any on-server episode the list and [known] didn't have (one added since). Returns the new ones, keyed by
+	 * [libraryKey]; a failure leaves those episodes to show undimmed without a library card.
+	 */
+	private suspend fun loadLibraryEpisodes(
+		show: ShowSeasons,
+		known: Map<String, BaseItemDto>,
+		all: Boolean,
+	): Map<String, BaseItemDto> = withContext(Dispatchers.IO) {
+		val userId = userRepository.currentUser.value?.id
+		val found = known.toMutableMap()
+		if (all) {
+			fetch("the episodes of ${series.id}") {
+				api.tvShowsApi.getEpisodes(seriesId = series.id, userId = userId, fields = ItemRepository.itemFields)
+					.content.items
+			}?.let { found.putAll(libraryEpisodesById(it)) }
+		}
+
+		val missing = missingLibraryEpisodeIds(show, found)
+		if (missing.isNotEmpty()) {
+			fetch("${missing.size} episodes by id") {
+				api.itemsApi.getItems(ids = missing, userId = userId, fields = ItemRepository.itemFields).content.items
+			}?.let { found.putAll(libraryEpisodesById(it)) }
+		}
+		found
+	}
+
+	private suspend fun fetch(what: String, block: suspend () -> List<BaseItemDto>): List<BaseItemDto>? = try {
+		block()
+	} catch (error: CancellationException) {
+		throw error
+	} catch (@Suppress("TooGenericExceptionCaught") error: Exception) {
+		Timber.w(error, "Failed to get $what")
+		null
+	}
+}
