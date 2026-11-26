@@ -53,4 +53,30 @@
 	<string name="home_rows_rewatching_caption">Used by series Resume, library Next Up and the launcher. Home rows use each row\'s own Rewatching setting.</string>
 	<!-- Item page: a Save or Download press the server didn't take -->
 	<string name="item_action_failed">That didn\'t work. Check the server and try again.</string>
+
+	<!-- Show page: every season, on the server or not (statuses, episode rows, Get dialogs) -->
+	<string name="season_not_on_server">Not on your server</string>
+	<string name="season_requested">Requested</string>
+	<string name="season_downloading">Downloading</string>
+	<string name="season_on_server">On server</string>
+	<string name="season_count_of">%1$d of %2$d</string>
+	<string name="season_count_on_the_server">%1$d of %2$d on the server</string>
+	<string name="season_count_on_your_server">%1$d of %2$d on your server</string>
+	<string name="season_searching">searching for season %1$d</string>
+	<string name="season_get">Get season %1$d</string>
+	<string name="season_get_missing">Get missing %1$d</string>
+	<string name="season_episodes_one">1 episode</string>
+	<string name="season_episodes_other">%1$d episodes</string>
+	<string name="episode_runtime_minutes">%1$d min</string>
+	<string name="episode_runtime_hours">%1$d h</string>
+	<string name="episode_runtime_hours_minutes">%1$d h %2$d min</string>
+	<string name="episode_coming_soon">Coming soon</string>
+	<string name="episode_airs">Airs %1$s</string>
+	<string name="episode_not_aired">Not aired yet</string>
+	<string name="episode_get_series">Get the whole series</string>
+	<string name="episode_get_cancel">Cancel</string>
+	<string name="episode_downloading_note">Downloading to your server</string>
+	<string name="series_get_confirm_season">Get season %1$d?</string>
+	<string name="series_get_confirm_all">Get all %1$d seasons?</string>
+	<string name="series_get_confirm_missing">Get %1$d missing seasons?</string>
 </resources>
