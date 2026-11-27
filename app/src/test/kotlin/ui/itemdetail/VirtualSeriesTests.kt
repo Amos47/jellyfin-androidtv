@@ -67,8 +67,27 @@ class VirtualSeriesTests : FunSpec({
 		item(BaseItemKind.SEASON).asksForFullSeasons shouldBe false
 	}
 
-	test("Virtual films keep Watched, Favorite and their run time") {
-		item(BaseItemKind.MOVIE, LocationType.VIRTUAL).hasWatchedState shouldBe true
+	test("A discovery item is a virtual film or show; owned items and missing episodes are not") {
+		item(BaseItemKind.MOVIE, LocationType.VIRTUAL).isDiscoveryItem shouldBe true
+		item(BaseItemKind.SERIES, LocationType.VIRTUAL, childCount = 0).isDiscoveryItem shouldBe true
+		item(BaseItemKind.MOVIE, LocationType.FILE_SYSTEM).isDiscoveryItem shouldBe false
+		item(BaseItemKind.MOVIE, locationType = null).isDiscoveryItem shouldBe false
+		item(BaseItemKind.SERIES, LocationType.FILE_SYSTEM, childCount = 3).isDiscoveryItem shouldBe false
+		item(BaseItemKind.EPISODE, LocationType.VIRTUAL).isDiscoveryItem shouldBe false
+		item(BaseItemKind.SEASON, LocationType.VIRTUAL).isDiscoveryItem shouldBe false
+	}
+
+	test("A virtual (discovery) film has no Watched or Favorite, but keeps its run time") {
+		item(BaseItemKind.MOVIE, LocationType.VIRTUAL).hasWatchedState shouldBe false
 		item(BaseItemKind.MOVIE, LocationType.VIRTUAL).showsRunTime shouldBe true
+	}
+
+	test("An owned film keeps Watched and Favorite") {
+		item(BaseItemKind.MOVIE, LocationType.FILE_SYSTEM).hasWatchedState shouldBe true
+		item(BaseItemKind.MOVIE, locationType = null).hasWatchedState shouldBe true
+	}
+
+	test("A missing episode keeps its watched state") {
+		item(BaseItemKind.EPISODE, LocationType.VIRTUAL).hasWatchedState shouldBe true
 	}
 })

@@ -86,6 +86,21 @@ class HomeRowsApiTests : FunSpec({
 		transport.calls.single().query["limit"] shouldBe "20"
 	}
 
+	test("getItems decodes PageListId, and it is null on stock servers") {
+		val rowId = UUID.randomUUID()
+		fun items(presentation: String) = HomeRowsHttpResult(
+			200,
+			"""{"RowId":"$rowId","Items":[],"Presentation":$presentation}"""
+		)
+
+		api(FakeHomeRowsTransport { _, _ ->
+			items("""{"CardShape":"Poster","PreferredImageType":"Primary","PageListId":"user:abc"}""")
+		}).getItems(rowId).presentation.pageListId shouldBe "user:abc"
+		api(FakeHomeRowsTransport { _, _ ->
+			items("""{"CardShape":"Poster","PreferredImageType":"Primary"}""")
+		}).getItems(rowId).presentation.pageListId shouldBe null
+	}
+
 	test("saveConfiguration sends PUT with Rows and keeps unknown config keys") {
 		val transport = FakeHomeRowsTransport { _, _ -> HomeRowsHttpResult(200, CONFIGURATION_V1) }
 		val config = buildJsonObject {

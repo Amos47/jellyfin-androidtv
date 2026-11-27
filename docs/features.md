@@ -21,6 +21,7 @@ Statuses: **Planned** → **In progress** → **Implemented** (unit tested, buil
 | [Per-user home section overrides](#per-user-home-section-overrides) | P0 | Implemented, not installed yet |
 | [Series posters in Recently added](#series-posters-in-recently-added) | P1 | Verified |
 | [Show page with every season](#show-page-with-every-season) | P1 | Implemented, checked on the emulator; not installed |
+| [Discovery lists](#discovery-lists) | P1 | Implemented, checked on the emulator; not installed |
 | [Skip intro (server setup)](#skip-intro-server-setup) | P1 | Plugin installed, intro analysis not yet run |
 | [CI/CD for the fork](#cicd-for-the-fork) | P1 | Planned |
 | [Artwork fallback on details screens](#artwork-fallback-on-details-screens) | P2 | Planned |
@@ -288,6 +289,36 @@ Statuses: **Planned** → **In progress** → **Implemented** (unit tested, buil
 - **Checked:** on the `tv_api34` emulator against the local server on 2026-11-26, with a proxy making seasons gettable
   and answering every Get itself (the local server has no Sonarr). Branch `feature/tv-show-seasons`, not merged.
 - **API:** server `docs/discovery-api.md`, "Show page with every season (clients)".
+
+## Discovery lists
+
+- **Problem:** a discovery row on Home showed a handful of films with no way to see the whole list. The iPhone
+  (Sharkfin) and web open a page for the list, with its trailers, and say when a film isn't yours.
+- **Behavior:**
+  - A row the server gives a list page (`PageListId`: Movie discovery rows, and the Saved row as `user:{id}`) ends
+    with a **See all** card. Other rows have none.
+  - See all opens the list page: the title, overview and the backdrop film behind them, **Watch trailers** (plays the
+    list's trailer queue), then the films in rows of 7 posters. Down and Up keep the column, into a shorter last row
+    too. Back from a film lands on that film.
+  - "No items" for an empty list, "This list isn't available any more" for a missing one, "Couldn't load this list"
+    for a failure, retried each time the page is shown.
+  - A film opened from a list plays that list's trailers on from it (Watch trailer sends `listId`). Trailers show the
+    film's name and "Trailer · 1995" in the player.
+  - Discovery films and shows (not in the library) have no Watched or Favourite. One with no trailer says **Not in
+    your library** where Play would be.
+  - Stock server: no See all; nothing else changes.
+- **Location:** `ui/discoverylist/` (`DiscoveryListFragment`, `DiscoveryListModel`, `DiscoveryListHeader`),
+  `data/discoverylists/DiscoveryListApi.kt`, `ui/home/serverrows/` (`SeeAllButton`, `seeAllFor`),
+  `data/itemactions/` (`playableQueue`, `queueListId`, `loadActions`), `ui/itemdetail/NotInLibrary.kt`, and
+  `FullDetailsFragment` / `CustomPlaybackOverlayFragment` / `ItemLauncher` (marked `// Personal fork:`).
+- **Tests:** `DiscoveryListApiTests`, `DiscoveryListModelTests`, `ServerHomeRowsTests`, `ItemActionButtonsTests`,
+  `ItemActionsApiTests`, `NotInLibraryTests`, `VirtualSeriesTests`.
+- **Checked:** on the `tv_api34` emulator against the local server on 2026-11-26, through a proxy serving discovery
+  rows, list pages and virtual films (the local server has none), with real episodes standing in as trailers. A
+  focus bug found there is fixed: a discovery film opened from Home had nothing focused. Branch
+  `feature/tv-discovery-lists`, not merged.
+- **API:** server `docs/discovery-api.md`, "Home rows", "Item actions (clients)", "List pages (clients)" and "User
+  lists (Saved) (clients)".
 
 ## Skip intro (server setup)
 

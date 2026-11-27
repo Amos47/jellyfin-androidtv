@@ -26,6 +26,26 @@ class ItemActionsApiTests : FunSpec({
 		ItemActionsApi(FakeHomeRowsTransport { _, _ -> throw IOException("offline") }).getActions(itemId).shouldBeEmpty()
 	}
 
+	test("loadActions tells a loaded answer from a failed one") {
+		val ok = ItemActionsApi(FakeHomeRowsTransport { _, _ -> HomeRowsHttpResult(200, "[]") }).loadActions(itemId)
+		ok shouldBe ItemActionsLoad(actions = emptyList(), failed = false)
+
+		val trailer = ItemActionsApi(
+			FakeHomeRowsTransport { _, _ ->
+				HomeRowsHttpResult(200, """[{"Id":"watch-trailer","Label":"Watch trailer","Icon":"trailer","Kind":"play-queue"}]""")
+			}
+		).loadActions(itemId)
+		trailer shouldBe ItemActionsLoad(listOf(ItemAction("watch-trailer", "Watch trailer", "trailer", "play-queue")), failed = false)
+	}
+
+	test("loadActions fails on a 404 (a stock server can't say), an error answer, bad JSON or no connection") {
+		ItemActionsApi(FakeHomeRowsTransport { _, _ -> HomeRowsHttpResult(404, "") }).loadActions(itemId) shouldBe
+			ItemActionsLoad(emptyList(), failed = true)
+		ItemActionsApi(FakeHomeRowsTransport { _, _ -> HomeRowsHttpResult(500, "") }).loadActions(itemId).failed shouldBe true
+		ItemActionsApi(FakeHomeRowsTransport { _, _ -> HomeRowsHttpResult(200, "not json") }).loadActions(itemId).failed shouldBe true
+		ItemActionsApi(FakeHomeRowsTransport { _, _ -> throw IOException("offline") }).loadActions(itemId).failed shouldBe true
+	}
+
 	test("actions decode in server order") {
 		val transport = FakeHomeRowsTransport { _, _ ->
 			HomeRowsHttpResult(
@@ -47,8 +67,33 @@ class ItemActionsApiTests : FunSpec({
 		val c = UUID.randomUUID()
 		val transport = FakeHomeRowsTransport { _, _ -> HomeRowsHttpResult(200, """{"ItemIds":["$c","$a","$b"]}""") }
 
-		ItemActionsApi(transport).getQueue(itemId, "watch-trailer") shouldBe listOf(c, a, b)
+		ItemActionsApi(transport).getQueue(itemId, "watch-trailer").itemIds shouldBe listOf(c, a, b)
 		transport.calls.single().path shouldBe "Items/$itemId/Actions/watch-trailer/Queue"
+		transport.calls.single().query shouldBe emptyMap()
+	}
+
+	test("queue sends listId when given and decodes titles") {
+		val a = UUID.randomUUID()
+		val film = UUID.randomUUID()
+		val transport = FakeHomeRowsTransport { _, _ ->
+			HomeRowsHttpResult(
+				200,
+				"""{"ItemIds":["$a"],"Items":[{"Id":"$a","Title":"Heat","Subtitle":"Trailer · 1995","FilmId":"$film"}]}"""
+			)
+		}
+
+		val queue = ItemActionsApi(transport).getQueue(itemId, "watch-trailer", "user:abc")
+
+		queue.itemIds shouldBe listOf(a)
+		queue.items shouldBe listOf(QueueEntry(a, "Heat", "Trailer · 1995", film))
+		transport.calls.single().query shouldBe mapOf("listId" to "user:abc")
+	}
+
+	test("queue from an older server has no titles") {
+		val a = UUID.randomUUID()
+		val transport = FakeHomeRowsTransport { _, _ -> HomeRowsHttpResult(200, """{"ItemIds":["$a"]}""") }
+
+		ItemActionsApi(transport).getQueue(itemId, "watch-trailer").items.shouldBeEmpty()
 	}
 
 	test("queue failure throws") {

@@ -28,10 +28,24 @@ data class ItemAction(
 	@SerialName("Enabled") val enabled: Boolean? = null,
 )
 
+/** One entry of an action queue (server `ActionQueueEntryDto`). For a trailer, [filmId] is the film it belongs to. */
 @Serializable
-data class ItemActionQueue(
-	@SerialName("ItemIds") val itemIds: List<@Serializable(with = UUIDSerializer::class) UUID> = emptyList(),
+data class QueueEntry(
+	@SerialName("Id") @Serializable(with = UUIDSerializer::class) val id: UUID,
+	@SerialName("Title") val title: String? = null,
+	@SerialName("Subtitle") val subtitle: String? = null,
+	@SerialName("FilmId") @Serializable(with = UUIDSerializer::class) val filmId: UUID? = null,
 )
+
+/** What an action plays: the ids in play order, and (newer servers) a title per id. */
+@Serializable
+data class ActionQueue(
+	@SerialName("ItemIds") val itemIds: List<@Serializable(with = UUIDSerializer::class) UUID> = emptyList(),
+	@SerialName("Items") val items: List<QueueEntry> = emptyList(),
+)
+
+/** An item page's actions as loaded: [failed] when the server gave no usable answer, so [actions] is unknown. */
+data class ItemActionsLoad(val actions: List<ItemAction>, val failed: Boolean)
 
 class ItemActionsException(val status: Int) : Exception("Item actions request failed with status $status")
 
@@ -39,15 +53,22 @@ class ItemActionsApi(private val transport: HomeRowsTransport) {
 	private val json: Json = ApiSerializer.json
 
 	/** The actions to offer for [itemId], in server order. Empty on a 404 (stock server, missing item) or any failure. */
-	suspend fun getActions(itemId: UUID): List<ItemAction> = try {
+	suspend fun getActions(itemId: UUID): List<ItemAction> = loadActions(itemId).actions
+
+	/**
+	 * The actions for [itemId], and whether the load failed: callers that act on there being no actions ("Not in your
+	 * library") can tell "none" from "unknown". Unlike the web's `loadItemActions`, a 404 counts as failed too: a stock
+	 * server (or a missing item) can't say whether the item is in the library.
+	 */
+	suspend fun loadActions(itemId: UUID): ItemActionsLoad = try {
 		val result = transport.send("GET", "Items/$itemId/Actions")
-		if (result.status in 200..299) json.decodeFromString<List<ItemAction>>(result.body)
-		else emptyList()
+		if (result.status in 200..299) ItemActionsLoad(json.decodeFromString<List<ItemAction>>(result.body), failed = false)
+		else ItemActionsLoad(emptyList(), failed = true)
 	} catch (error: CancellationException) {
 		throw error
 	} catch (@Suppress("TooGenericExceptionCaught") error: Exception) {
 		Timber.d(error, "Failed to get item actions for $itemId")
-		emptyList()
+		ItemActionsLoad(emptyList(), failed = true)
 	}
 
 	/** Runs [actionId] (a `toggle` or `request` action) on [itemId] and answers the updated action; null on any failure. */
@@ -62,10 +83,14 @@ class ItemActionsApi(private val transport: HomeRowsTransport) {
 		null
 	}
 
-	/** The item ids [actionId] plays for [itemId], in play order. Throws [ItemActionsException] on a non-2xx answer. */
-	suspend fun getQueue(itemId: UUID, actionId: String): List<UUID> {
-		val result = transport.send("GET", "Items/$itemId/Actions/$actionId/Queue")
+	/**
+	 * What [actionId] plays for [itemId], in play order. [listId] (a discovery list page) is sent when given. Throws
+	 * [ItemActionsException] on a non-2xx answer.
+	 */
+	suspend fun getQueue(itemId: UUID, actionId: String, listId: String? = null): ActionQueue {
+		val query = if (listId != null) mapOf("listId" to listId) else emptyMap()
+		val result = transport.send("GET", "Items/$itemId/Actions/$actionId/Queue", query)
 		if (result.status !in 200..299) throw ItemActionsException(result.status)
-		return json.decodeFromString<ItemActionQueue>(result.body).itemIds
+		return json.decodeFromString<ActionQueue>(result.body)
 	}
 }

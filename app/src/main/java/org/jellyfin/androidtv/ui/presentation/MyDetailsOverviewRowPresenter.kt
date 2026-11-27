@@ -38,6 +38,8 @@ class MyDetailsOverviewRowPresenter(
 			binding.mainImage.load(row.imageDrawable, null, null, 1.0, 0)
 
 			setSummary(row.summary)
+			// Personal fork: keep the "Not in your library" line across binds
+			setNotInLibrary(row.notInLibrary)
 
 			if (row.item.type == BaseItemKind.PERSON) {
 				binding.fdSummaryText.maxLines = 9
@@ -62,6 +64,11 @@ class MyDetailsOverviewRowPresenter(
 
 		fun setSummary(summary: String?) {
 			binding.fdSummaryText.text = summary?.let { markdownRenderer.toMarkdownSpanned(it) }
+		}
+
+		// Personal fork: the "Not in your library" line where Play would be
+		fun setNotInLibrary(visible: Boolean) {
+			binding.fdNotInLibrary.isVisible = visible
 		}
 
 		fun setInfoValue3(text: String?) {

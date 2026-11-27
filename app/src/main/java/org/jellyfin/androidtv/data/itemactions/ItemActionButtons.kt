@@ -2,6 +2,8 @@ package org.jellyfin.androidtv.data.itemactions
 
 import androidx.annotation.DrawableRes
 import org.jellyfin.androidtv.R
+import org.jellyfin.androidtv.ui.isTrailer
+import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 import java.util.UUID
 
@@ -106,11 +108,18 @@ class RowsBelowButtonsFocus {
 
 /**
  * Whether the item page moves focus to its default button. It does when nothing has focus, when the focused view has
- * left the window (stale focus crashes the next D-pad press), when focus is on a button row button that is going away,
- * or when the button row was just attached or re-added. Any other focus in the window is the user's choice.
+ * left the window (stale focus crashes the next D-pad press), when focus is still on the page being left (its views stay
+ * in the window while it fades out, and lose focus once they go, leaving the page with none), when focus is on a button
+ * row button that is going away, or when the button row was just attached or re-added. Any other focus on the page is
+ * the user's choice.
  */
-fun shouldTakeFocus(hasFocus: Boolean, focusAttached: Boolean, focusInRow: Boolean, rowRebuilt: Boolean): Boolean =
-	!hasFocus || !focusAttached || focusInRow || rowRebuilt
+fun shouldTakeFocus(
+	hasFocus: Boolean,
+	focusAttached: Boolean,
+	focusInPage: Boolean,
+	focusInRow: Boolean,
+	rowRebuilt: Boolean,
+): Boolean = !hasFocus || !focusAttached || !focusInPage || focusInRow || rowRebuilt
 
 /**
  * Pairs each of [buttons] with its new action after a press: the action with the same id in [refreshed] (the page's
@@ -137,6 +146,32 @@ fun <T> inQueueOrder(ids: List<UUID>, items: List<T>, id: (T) -> UUID): List<T> 
 	val byId = items.associateBy(id)
 	return ids.mapNotNull { byId[it] }
 }
+
+/**
+ * What a `play-queue` action plays: the [fetched] items in the [queue]'s order (ids the server didn't return are
+ * skipped), each named by the queue's `Title` for it (for a trailer, the film's name) when the server sends one. The
+ * queue's `Subtitle` ("Trailer · 1994") goes in `seriesName`, which both players show as the second line under the
+ * title (the old player through [trailerSubtitle]). These are copies for the player only.
+ */
+fun playableQueue(queue: ActionQueue, fetched: List<BaseItemDto>): List<BaseItemDto> {
+	val entries = queue.items.associateBy { it.id }
+	return inQueueOrder(queue.itemIds, fetched) { it.id }.map { item ->
+		val entry = entries[item.id] ?: return@map item
+		val title = entry.title?.takeIf { it.isNotBlank() }
+		val subtitle = entry.subtitle?.takeIf { it.isNotBlank() }
+		if (title == null && subtitle == null) item
+		else item.copy(name = title ?: item.name, seriesName = subtitle ?: item.seriesName)
+	}
+}
+
+/**
+ * The old player's second line for a trailer: its queue subtitle ([playableQueue]), null for anything else (the line
+ * is otherwise only for episodes).
+ */
+fun trailerSubtitle(item: BaseItemDto): String? = item.seriesName?.takeIf { isTrailer(item) }
+
+/** The list a film page's queues are started from: the page's list id (opened from a list page), else none. */
+fun queueListId(pageListId: String?): String? = pageListId?.takeIf { it.isNotBlank() }
 
 /** Ignores further presses of a server action while its queue fetch is in flight. */
 class ActionPressGate {

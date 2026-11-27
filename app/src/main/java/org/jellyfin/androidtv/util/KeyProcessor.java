@@ -245,7 +245,7 @@ public class KeyProcessor {
                 }
             }
 
-            // Personal fork: a virtual series (show discovery) has nothing to mark watched or favorite
+            // Personal fork: a discovery film or show (virtual) has nothing to mark watched or favorite
             if (userData != null && VirtualSeriesKt.getHasWatchedState(item)) {
                 if (userData.isFavorite()) {
                     menu.getMenu().add(0, MENU_UNMARK_FAVORITE, order++, activity.getString(R.string.lbl_remove_favorite));

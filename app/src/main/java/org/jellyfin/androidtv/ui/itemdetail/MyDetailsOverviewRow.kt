@@ -15,6 +15,9 @@ class MyDetailsOverviewRow @JvmOverloads constructor(
 	var infoItem3: InfoItem? = null,
 	var selectedMediaSourceIndex: Int = 0,
 ) : Row() {
+	// Personal fork: whether the page shows "Not in your library" (see NotInLibraryLine), kept for a later bind
+	var notInLibrary: Boolean = false
+
 	private val _actions = mutableListOf<TextUnderButton>()
 	val actions get() = _actions.toList()
 	val visibleActions get() = _actions.count { it.isVisible }

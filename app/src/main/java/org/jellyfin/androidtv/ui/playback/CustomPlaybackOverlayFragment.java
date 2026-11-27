@@ -39,6 +39,7 @@ import androidx.lifecycle.Lifecycle;
 
 import org.jellyfin.androidtv.R;
 import org.jellyfin.androidtv.constant.CustomMessage;
+import org.jellyfin.androidtv.data.itemactions.ItemActionButtonsKt;
 import org.jellyfin.androidtv.data.repository.CustomMessageRepository;
 import org.jellyfin.androidtv.data.service.BackgroundService;
 import org.jellyfin.androidtv.databinding.OverlayTvGuideBinding;
@@ -1255,6 +1256,8 @@ public class CustomPlaybackOverlayFragment extends Fragment implements LiveTvGui
                 binding.itemSubtitle.setText(BaseItemExtensionsKt.getDisplayName(current, requireContext()));
             } else {
                 binding.itemTitle.setText(current.getName());
+                // Personal fork: a trailer's queue subtitle ("Trailer · 1994", see playableQueue), else nothing
+                binding.itemSubtitle.setText(ItemActionButtonsKt.trailerSubtitle(current));
             }
             // Update the logo
             String imageUrl = imageHelper.getValue().getLogoImageUrl(current, 440);

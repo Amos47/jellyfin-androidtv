@@ -116,7 +116,7 @@ private fun WatchIndicator(
 
 	if (watchedIndicatorBehavior == WatchedIndicatorBehavior.NEVER) return
 	if (watchedIndicatorBehavior == WatchedIndicatorBehavior.EPISODES_ONLY && item.type != BaseItemKind.EPISODE) return
-	// Personal fork: a virtual series (show discovery) has nothing to watch, the server reports it as played
+	// Personal fork: a discovery film or show (virtual) has nothing to watch, the server reports a show as played
 	if (!item.hasWatchedState) return
 
 	val isPlayed = item.userData?.played == true

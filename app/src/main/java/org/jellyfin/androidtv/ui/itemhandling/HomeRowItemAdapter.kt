@@ -11,6 +11,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jellyfin.androidtv.constant.QueryType
 import org.jellyfin.androidtv.data.homerows.HomeRowsApi
+import org.jellyfin.androidtv.ui.GridButton
+import org.jellyfin.androidtv.ui.home.serverrows.serverRowEntries
 import org.jellyfin.androidtv.ui.presentation.MutableObjectAdapter
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.koin.core.component.KoinComponent
@@ -20,7 +22,7 @@ import java.util.UUID
 /**
  * Items of one server home row (Custom Home Rows, see ui/home/serverrows/ServerHomeRows.kt). The first page is loaded
  * with the layout; [Retrieve] fetches it again on refresh. Lives in this package to access the protected members of
- * ItemRowAdapter.
+ * ItemRowAdapter. A row with a list page ends with its [seeAll] card, after the items.
  */
 class HomeRowItemAdapter(
 	context: Context,
@@ -28,6 +30,7 @@ class HomeRowItemAdapter(
 	private val preferSeriesPoster: Boolean,
 	presenter: Presenter,
 	parent: MutableObjectAdapter<Row>,
+	private val seeAll: GridButton? = null,
 	private val scope: CoroutineScope = ProcessLifecycleOwner.get().lifecycleScope,
 ) : ItemRowAdapter(context, QueryType.HomeRow, false, presenter, parent), KoinComponent {
 	private val homeRowsApi by inject<HomeRowsApi>()
@@ -36,7 +39,7 @@ class HomeRowItemAdapter(
 	fun setInitialItems(items: List<BaseItemDto>) {
 		// The base Retrieve() stamps lastFullRetrieve and resets itemsLoaded; it does nothing else for QueryType.HomeRow.
 		super.Retrieve()
-		setItems(items = items, transform = ::toRowItem)
+		setItems(items = serverRowEntries(items, seeAll), transform = ::toRowItem)
 		notifyRetrieveFinished()
 	}
 
@@ -48,7 +51,7 @@ class HomeRowItemAdapter(
 				val items = withContext(Dispatchers.IO) { homeRowsApi.getItems(rowId) }
 				val shown = if (items.error == null) items.items else emptyList()
 
-				setItems(items = shown, transform = ::toRowItem)
+				setItems(items = serverRowEntries(shown, seeAll), transform = ::toRowItem)
 				if (shown.isEmpty()) removeRow()
 			}.fold(
 				onSuccess = { notifyRetrieveFinished() },
@@ -57,6 +60,8 @@ class HomeRowItemAdapter(
 		}
 	}
 
-	private fun toRowItem(item: BaseItemDto, @Suppress("UNUSED_PARAMETER") index: Int) =
-		BaseItemDtoBaseRowItem(item, preferParentThumb, isStaticHeight, preferSeriesPoster = preferSeriesPoster)
+	private fun toRowItem(item: Any, @Suppress("UNUSED_PARAMETER") index: Int): BaseRowItem = when (item) {
+		is GridButton -> GridButtonBaseRowItem(item)
+		else -> BaseItemDtoBaseRowItem(item as BaseItemDto, preferParentThumb, isStaticHeight, preferSeriesPoster = preferSeriesPoster)
+	}
 }
