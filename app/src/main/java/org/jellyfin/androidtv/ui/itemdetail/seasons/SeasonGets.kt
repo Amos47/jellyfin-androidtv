@@ -36,6 +36,12 @@ fun interface PollScheduler {
 }
 
 /** The question before Get series: [SeasonDisplay.getSeriesConfirmation], or "Get the whole series?" without the seasons. */
+/**
+ * Where a choices dialog starts: on Cancel, so a remote's second OK after opening it sends nothing ([tapChoices] puts
+ * Cancel last). -1 when there is no Cancel.
+ */
+fun defaultChoiceIndex(choices: List<TapChoice>): Int = choices.indexOf(TapChoice.Cancel)
+
 fun getSeriesQuestion(show: ShowSeasons?): UiText =
 	show?.let(SeasonDisplay::getSeriesConfirmation) ?: UiText(R.string.series_get_confirm_whole)
 

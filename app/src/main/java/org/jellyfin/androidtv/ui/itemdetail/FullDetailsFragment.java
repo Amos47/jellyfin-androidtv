@@ -59,6 +59,7 @@ import org.jellyfin.androidtv.ui.browsing.BrowsingUtils;
 import org.jellyfin.androidtv.ui.itemdetail.seasons.SeasonsListRow;
 import org.jellyfin.androidtv.ui.itemdetail.seasons.SeasonsListRowPresenter;
 import org.jellyfin.androidtv.ui.itemdetail.seasons.SeasonsLoadGuard;
+import org.jellyfin.androidtv.ui.itemdetail.seasons.RememberedSeasons;
 import org.jellyfin.androidtv.ui.itemdetail.seasons.SeasonsRowsController;
 import org.jellyfin.androidtv.ui.itemdetail.seasons.SeasonsRowsPage;
 import org.jellyfin.androidtv.ui.itemhandling.BaseRowItem;
@@ -140,6 +141,8 @@ public class FullDetailsFragment extends Fragment implements RecordingIndicatorV
     // Personal fork: package-private, so the server action Get series can confirm with its seasons (runAction)
     SeasonsRowsController<FullDetailsFragment> seasonsRows = null;
     private final SeasonsLoadGuard seasonsLoadGuard = new SeasonsLoadGuard();
+    // Personal fork: the season each series page last showed, so Back from an episode opens on it again
+    private final RememberedSeasons rememberedSeasons = new RememberedSeasons();
 
     private MyDetailsOverviewRowPresenter mDorPresenter;
     MyDetailsOverviewRow mDetailsOverviewRow;
@@ -631,7 +634,7 @@ public class FullDetailsFragment extends Fragment implements RecordingIndicatorV
                 // Personal fork: every season and the selected season's episodes when the server answers FullSeasons,
                 // virtual series too; else the stock Seasons row, as before. Either goes after Next up when it lands.
                 if (VirtualSeriesKt.getAsksForFullSeasons(mBaseItem)) {
-                    seasonsRows = new SeasonsRowsController<>(this, adapter, mBaseItem, nextUpRow, seasonsLoadGuard);
+                    seasonsRows = new SeasonsRowsController<>(this, adapter, mBaseItem, nextUpRow, seasonsLoadGuard, rememberedSeasons);
                     seasonsRows.load();
                 }
 
@@ -1294,6 +1297,7 @@ public class FullDetailsFragment extends Fragment implements RecordingIndicatorV
             // Personal fork: the Seasons and Episodes rows' own cards; their library episodes launch as today
             if (seasonsRows != null && seasonsRows.onItemClicked(item)) return;
             if (!(item instanceof BaseRowItem)) return;
+            // Personal fork: the row's adapter as MutableObjectAdapter, so the Episodes row's cards launch too
             //noinspection unchecked
             itemLauncher.getValue().launch((BaseRowItem) item, (MutableObjectAdapter<Object>) ((ListRow) row).getAdapter(), requireContext());
         }

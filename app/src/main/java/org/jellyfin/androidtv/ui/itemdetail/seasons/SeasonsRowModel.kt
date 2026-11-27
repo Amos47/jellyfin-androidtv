@@ -121,6 +121,20 @@ class SeasonsLoadGuard {
 	}
 }
 
+/**
+ * Personal fork: the season each series page last showed, kept by the page (FullDetailsFragment), which outlives its
+ * rows: Back from an episode rebuilds the rows, and they open on this season again instead of the default.
+ */
+class RememberedSeasons {
+	private val bySeries = mutableMapOf<UUID, Int>()
+
+	operator fun get(seriesId: UUID): Int? = bySeries[seriesId]
+
+	fun remember(seriesId: UUID, seasonNumber: Int?) {
+		if (seasonNumber == null) bySeries.remove(seriesId) else bySeries[seriesId] = seasonNumber
+	}
+}
+
 /** Where the Seasons and Episodes rows go: after Next up when it is on the page, else right below the details row. */
 fun seasonsRowsIndex(nextUpIndex: Int, detailsIndex: Int): Int =
 	if (nextUpIndex >= 0) nextUpIndex + 1 else detailsIndex + 1

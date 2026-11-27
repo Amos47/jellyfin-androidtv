@@ -177,6 +177,27 @@ class SeasonsRowModelTests : FunSpec({
 		SeasonsRowModel.build(ShowSeasons(), emptyMap(), null, en)!!.selectedSeasonIndex shouldBe 0
 	}
 
+	test("Back on the page, the rows open on the season remembered for that series") {
+		val show = ShowSeasons(
+			seasons = listOf(season(1, "notOnServer"), season(2, "onServer", onServer = 4), season(3, "notOnServer")),
+		)
+		val office = UUID.randomUUID()
+		val other = UUID.randomUUID()
+		val remembered = RememberedSeasons()
+		remembered[office] shouldBe null
+		remembered.remember(office, 3)
+
+		val model = SeasonsRowModel.build(show, emptyMap(), remembered[office], en)!!
+		model.selectedSeason shouldBe 3
+		model.selectedSeasonIndex shouldBe 2
+		model.episodes.first().shouldBeInstanceOf<StatusItem>().season.seasonNumber shouldBe 3
+
+		// Another series opens on its default; a remembered season the server no longer lists falls back too
+		SeasonsRowModel.build(show, emptyMap(), remembered[other], en)!!.selectedSeason shouldBe 2
+		remembered.remember(office, 9)
+		SeasonsRowModel.build(show, emptyMap(), remembered[office], en)!!.selectedSeason shouldBe 2
+	}
+
 	context("episodesRowKey") {
 		val missing = MissingEpisode(episode(2, "notOnServer"), season(4, "notOnServer"), EpisodeRow(true, null, Tint.Grey))
 

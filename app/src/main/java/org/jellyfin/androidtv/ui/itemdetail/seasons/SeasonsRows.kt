@@ -59,19 +59,31 @@ interface SeasonsRowsPage {
 class SeasonGetsDialogs(private val fragment: Fragment) : SeasonGetsUi {
 	override fun choose(title: String?, choices: List<TapChoice>, onChoice: (TapChoice) -> Unit) {
 		val context = fragment.context ?: return
-		AlertDialog.Builder(context)
+		val dialog = AlertDialog.Builder(context)
 			.apply { if (title != null) setTitle(title) }
 			.setItems(choices.map { it.title.resolve(context) }.toTypedArray()) { _, which -> onChoice(choices[which]) }
-			.show()
+			.create()
+		// Opens on Cancel, so OK on a dimmed episode and OK again doesn't send a Get
+		val start = defaultChoiceIndex(choices)
+		if (start >= 0) dialog.setOnShowListener {
+			dialog.listView?.apply {
+				setSelection(start)
+				requestFocus()
+			}
+		}
+		dialog.show()
 	}
 
 	override fun confirm(question: UiText, confirmLabel: UiText, onConfirm: () -> Unit) {
 		val context = fragment.context ?: return
-		AlertDialog.Builder(context)
+		val dialog = AlertDialog.Builder(context)
 			.setTitle(question.resolve(context))
 			.setNegativeButton(R.string.episode_get_cancel, null)
 			.setPositiveButton(confirmLabel.resolve(context)) { _, _ -> onConfirm() }
-			.show()
+			.create()
+		// Opens on Cancel, so a second OK doesn't send the Get
+		dialog.setOnShowListener { dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.requestFocus() }
+		dialog.show()
 	}
 
 	override fun toast(text: UiText) {
@@ -122,6 +134,8 @@ class SeasonsRowsController<P>(
 	/** The Next up row, which the new rows follow; null when the page has none. */
 	private val nextUpRow: Row?,
 	private val guard: SeasonsLoadGuard,
+	/** The page's last shown season per series, which a rebuilt page (Back from an episode) opens on. */
+	private val remembered: RememberedSeasons,
 ) where P : Fragment, P : SeasonsRowsPage {
 	private val showSeasonsApi by fragment.inject<ShowSeasonsApi>()
 	private val api by fragment.inject<ApiClient>()
@@ -267,9 +281,9 @@ class SeasonsRowsController<P>(
 	}
 
 	private fun addRows() {
-		val model = SeasonsRowModel.build(show, library, null) ?: return
+		val model = SeasonsRowModel.build(show, library, remembered[series.id]) ?: return
 		val index = insertIndex()
-		selectedSeason.value = model.selectedSeason
+		select(model.selectedSeason)
 		seasonsIndex = model.selectedSeasonIndex
 		seasonsAdapter.replaceAll(model.seasons)
 		episodesAdapter.replaceAll(model.episodes.map(::adapterItem))
@@ -282,7 +296,7 @@ class SeasonsRowsController<P>(
 
 	private fun update() {
 		val model = SeasonsRowModel.build(show, library, selectedSeason.value) ?: return
-		selectedSeason.value = model.selectedSeason
+		select(model.selectedSeason)
 		seasonsIndex = model.selectedSeasonIndex
 		seasonsAdapter.replaceAll(model.seasons, areItemsTheSame = { old, new ->
 			(old as? SeasonItem)?.season?.seasonNumber == (new as? SeasonItem)?.season?.seasonNumber
@@ -302,9 +316,14 @@ class SeasonsRowsController<P>(
 	private fun selectSeason(number: Int) {
 		if (number == selectedSeason.value) return
 		val model = SeasonsRowModel.build(show, library, number) ?: return
-		selectedSeason.value = model.selectedSeason
+		select(model.selectedSeason)
 		seasonsIndex = model.selectedSeasonIndex
 		episodesAdapter.replaceAll(model.episodes.map(::adapterItem))
+	}
+
+	private fun select(season: Int?) {
+		selectedSeason.value = season
+		remembered.remember(series.id, season)
 	}
 
 	private fun adapterItem(item: EpisodesRowItem): Any = when (item) {

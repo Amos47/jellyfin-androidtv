@@ -258,6 +258,15 @@ class SeasonGetsTests : FunSpec({
 		h.transport.calls.shouldBeEmpty()
 	}
 
+	test("the choices dialog opens on Cancel, so a second OK sends nothing") {
+		val withBoth = listOf(TapChoice.GetSeason(3), TapChoice.GetSeries, TapChoice.Cancel)
+		val seriesOnly = listOf(TapChoice.GetSeries, TapChoice.Cancel)
+
+		defaultChoiceIndex(withBoth) shouldBe 2
+		defaultChoiceIndex(seriesOnly) shouldBe 1
+		defaultChoiceIndex(SeasonDisplay.tapChoices(episode(1, "notOnServer"), season(3, "notOnServer", canGet = true), true)) shouldBe 2
+	}
+
 	test("get series confirms first") {
 		val h = harness()
 
