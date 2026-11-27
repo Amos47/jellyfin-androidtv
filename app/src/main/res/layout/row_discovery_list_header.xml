@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Personal fork: a discovery list page's header (title, overview, Watch trailers, or a message instead of films) -->
+<!-- Personal fork: a discovery list page's header (title, overview, Watch trailers, or a message instead of films, with Retry or Back) -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
@@ -50,4 +50,11 @@
         android:textColor="@color/white"
         android:textSize="18sp"
         tools:text="No items" />
+
+    <LinearLayout
+        android:id="@+id/discoveryListMessageButtons"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:orientation="horizontal" />
 </LinearLayout>

@@ -33,6 +33,8 @@ import org.jellyfin.androidtv.ui.TextUnderButton
 import org.jellyfin.androidtv.ui.home.HomeRebuildSignal
 import org.jellyfin.androidtv.ui.itemdetail.seasons.SeasonGetsDialogs
 import org.jellyfin.androidtv.ui.itemdetail.seasons.UiText
+import org.jellyfin.androidtv.ui.itemdetail.seasons.actionFailedMessage
+import org.jellyfin.androidtv.ui.itemdetail.seasons.resolve
 import org.jellyfin.androidtv.ui.itemdetail.seasons.getSeriesQuestion
 import org.jellyfin.androidtv.ui.navigation.Destinations
 import org.jellyfin.androidtv.ui.navigation.NavigationRepository
@@ -609,9 +611,19 @@ private fun FullDetailsFragment.postAction(item: BaseItemDto, button: TextUnderB
 	if (!isPressable(action) || !actionPressGate.tryStart()) return
 
 	lifecycleScope.launch {
+		// Personal fork: the failure is kept, so Get series can say what went wrong (actionFailedMessage)
+		var failure: Throwable? = null
 		val (posted, refreshed) = try {
 			withContext(Dispatchers.IO) {
-				val posted = itemActionsApi.post(item.id, action.id)
+				val posted = try {
+					itemActionsApi.postOrThrow(item.id, action.id)
+				} catch (error: CancellationException) {
+					throw error
+				} catch (@Suppress("TooGenericExceptionCaught") error: Exception) {
+					Timber.w(error, "Failed to run item action ${action.id} for ${item.id}")
+					failure = error
+					null
+				}
 				posted to (if (posted != null) itemActionsApi.getActions(item.id) else emptyList())
 			}
 		} finally {
@@ -620,18 +632,21 @@ private fun FullDetailsFragment.postAction(item: BaseItemDto, button: TextUnderB
 		// Personal fork: a Save or Download changed what Home shows, even when this page has gone since
 		homeRebuild.requestIfPosted(posted)
 		if (!isAdded) return@launch
+		// Personal fork: after Get series, whatever its outcome, the seasons' statuses follow (as the rows' own Gets)
+		if (confirmsGetSeries(item.type, action) && mBaseItem?.id == item.id) seasonsRows?.onSeriesGot()
 
 		if (posted == null) {
-			// The press is dropped quietly when the page is no longer in front
-			if (isResumed) Toast.makeText(requireContext(), getString(R.string.item_action_failed), Toast.LENGTH_LONG).show()
+			// The press is dropped quietly when the page is no longer in front, and a Get series 409 is quiet too
+			val message = actionFailedMessage(item.type, action, checkNotNull(failure))
+			if (isResumed && message != null) {
+				Toast.makeText(requireContext(), message.resolve(requireContext()), Toast.LENGTH_LONG).show()
+			}
 			return@launch
 		}
 		// The page may have rebuilt its buttons meanwhile: the answer goes to whatever buttons it shows now for this item
 		if (mBaseItem?.id != item.id) return@launch
 		actionUpdatesById(serverActionButtons.toList(), { it.tag as? ItemAction }, refreshed, posted)
 			.forEach { (serverButton, updated) -> serverButton.showAction(updated) }
-		// Personal fork: after Get series the seasons' statuses follow
-		if (confirmsGetSeries(item.type, action)) seasonsRows?.onSeriesGot()
 	}
 }
 

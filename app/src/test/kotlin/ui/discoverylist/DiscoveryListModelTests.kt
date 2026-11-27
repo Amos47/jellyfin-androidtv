@@ -8,7 +8,9 @@ import org.jellyfin.androidtv.data.discoverylists.DiscoveryListApi
 import org.jellyfin.androidtv.data.discoverylists.DiscoveryListPage
 import org.jellyfin.androidtv.data.homerows.FakeHomeRowsTransport
 import org.jellyfin.androidtv.data.homerows.HomeRowsHttpResult
+import org.jellyfin.androidtv.data.itemactions.ActionQueue
 import org.jellyfin.androidtv.data.itemactions.ItemAction
+import org.jellyfin.androidtv.data.itemactions.QueueEntry
 import org.jellyfin.sdk.model.api.BaseItemDto
 import java.io.IOException
 import java.util.UUID
@@ -120,6 +122,96 @@ class DiscoveryListModelTests : FunSpec({
 		test("is null while loading and when there are films") {
 			messageFor(DiscoveryListState.Loading) shouldBe null
 			messageFor(loaded(listOf(film(heat, "Heat")))) shouldBe null
+		}
+	}
+
+	context("messageButtonFor") {
+		test("a failed list offers Retry and a missing one Back") {
+			messageButtonFor(DiscoveryListState.Failed) shouldBe DiscoveryListButton.RETRY
+			messageButtonFor(DiscoveryListState.Missing) shouldBe DiscoveryListButton.BACK
+		}
+
+		test("loading and loaded pages have no message button") {
+			messageButtonFor(DiscoveryListState.Loading) shouldBe null
+			messageButtonFor(DiscoveryListState.Loaded(DiscoveryListPage(id = "x"), null)) shouldBe null
+			messageButtonFor(DiscoveryListState.Loaded(DiscoveryListPage(id = "x", items = listOf(film(heat, "Heat"))), null)) shouldBe
+				null
+		}
+	}
+
+	context("filmAfterTrailers") {
+		val heatTrailer = UUID.fromString("aaaaaaaa-2222-3333-4444-555555555555")
+		val roninTrailer = UUID.fromString("bbbbbbbb-2222-3333-4444-555555555555")
+		val films = listOf(film(heat, "Heat"), film(ronin, "Ronin"))
+		val queue = ActionQueue(
+			itemIds = listOf(heatTrailer, roninTrailer),
+			items = listOf(QueueEntry(heatTrailer, filmId = heat), QueueEntry(roninTrailer, filmId = ronin)),
+		)
+
+		test("is the film of the trailer the player was on when it closed") {
+			filmAfterTrailers(queue, listOf(heatTrailer, roninTrailer), playerPosition = 1, films) shouldBe 1
+			filmAfterTrailers(queue, listOf(heatTrailer, roninTrailer), playerPosition = 0, films) shouldBe 0
+		}
+
+		test("is the last trailer's film when the player's place ran past the queue") {
+			filmAfterTrailers(queue, listOf(heatTrailer, roninTrailer), playerPosition = 2, films) shouldBe 1
+		}
+
+		test("is the queue entry itself when the server gives no film for it and it is on the page") {
+			val bare = ActionQueue(itemIds = listOf(ronin))
+			filmAfterTrailers(bare, listOf(ronin), playerPosition = 0, films) shouldBe 1
+		}
+
+		test("is null when the player played something else, has nothing, or the film isn't on the page") {
+			filmAfterTrailers(queue, listOf(UUID.randomUUID()), playerPosition = 0, films) shouldBe null
+			filmAfterTrailers(queue, emptyList(), playerPosition = -1, films) shouldBe null
+			val elsewhere = ActionQueue(listOf(heatTrailer), listOf(QueueEntry(heatTrailer, filmId = UUID.randomUUID())))
+			filmAfterTrailers(elsewhere, listOf(heatTrailer), playerPosition = 0, films) shouldBe null
+			filmAfterTrailers(ActionQueue(itemIds = listOf(heatTrailer)), listOf(heatTrailer), playerPosition = 0, films) shouldBe null
+		}
+	}
+
+	test("Back from Watch trailers selects a film only after a player that keeps its place in the queue (not the new player)") {
+		playerKeepsQueuePlace(newPlayerEnabled = false) shouldBe true
+		playerKeepsQueuePlace(newPlayerEnabled = true) shouldBe false
+	}
+
+	test("a Retry that fails again says so; one that loads or finds the list missing says nothing") {
+		retryFailedMessage(DiscoveryListState.Failed) shouldBe R.string.discovery_list_failed
+		retryFailedMessage(DiscoveryListState.Missing) shouldBe null
+		retryFailedMessage(DiscoveryListState.Loading) shouldBe null
+	}
+
+	context("focus") {
+		val trailers = ItemAction("watch-trailers", "Watch trailers", "trailer", "play-queue")
+		val withFilms = DiscoveryListPage(id = "x", items = listOf(film(heat, "Heat")))
+		val empty = DiscoveryListPage(id = "x")
+
+		test("a list that loads in place of Retry gives focus to Watch trailers, else the first film") {
+			focusAfterRender(DiscoveryListState.Failed, DiscoveryListState.Loaded(withFilms, trailers)) shouldBe
+				DiscoveryListFocus.WATCH_TRAILERS
+			focusAfterRender(DiscoveryListState.Failed, DiscoveryListState.Loaded(withFilms, null)) shouldBe
+				DiscoveryListFocus.FIRST_FILM
+			focusAfterRender(DiscoveryListState.Failed, DiscoveryListState.Loaded(empty, null)) shouldBe null
+		}
+
+		test("a first load keeps the grid's own focus") {
+			focusAfterRender(null, DiscoveryListState.Loading) shouldBe null
+			focusAfterRender(DiscoveryListState.Loading, DiscoveryListState.Loaded(withFilms, trailers)) shouldBe null
+			focusAfterRender(DiscoveryListState.Loading, DiscoveryListState.Loaded(withFilms, null)) shouldBe null
+		}
+
+		test("Retry or Back takes focus as it shows") {
+			focusAfterRender(DiscoveryListState.Loading, DiscoveryListState.Failed) shouldBe DiscoveryListFocus.MESSAGE_BUTTON
+			focusAfterRender(DiscoveryListState.Loading, DiscoveryListState.Missing) shouldBe DiscoveryListFocus.MESSAGE_BUTTON
+			focusAfterRender(DiscoveryListState.Failed, DiscoveryListState.Missing) shouldBe DiscoveryListFocus.MESSAGE_BUTTON
+		}
+
+		test("back in front, a page showing Retry or Back gives it focus (it may have failed while behind another page)") {
+			focusOnResume(DiscoveryListState.Failed) shouldBe DiscoveryListFocus.MESSAGE_BUTTON
+			focusOnResume(DiscoveryListState.Missing) shouldBe DiscoveryListFocus.MESSAGE_BUTTON
+			focusOnResume(DiscoveryListState.Loaded(withFilms, trailers)) shouldBe null
+			focusOnResume(DiscoveryListState.Loading) shouldBe null
 		}
 	}
 

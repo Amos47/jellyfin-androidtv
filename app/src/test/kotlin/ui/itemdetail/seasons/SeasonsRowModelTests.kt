@@ -4,13 +4,16 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.types.shouldBeInstanceOf
+import io.kotest.matchers.types.shouldBeSameInstanceAs
 import org.jellyfin.androidtv.R
 import org.jellyfin.androidtv.data.showseasons.EpisodeInfo
 import org.jellyfin.androidtv.data.showseasons.SeasonInfo
 import org.jellyfin.androidtv.data.showseasons.ShowSeasons
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
+import org.jellyfin.sdk.model.api.UserItemDataDto
 import java.util.Locale
 import java.util.UUID
 
@@ -198,6 +201,31 @@ class SeasonsRowModelTests : FunSpec({
 		SeasonsRowModel.build(show, emptyMap(), remembered[office], en)!!.selectedSeason shouldBe 2
 	}
 
+	test("A season with no episodes and no status line has no Episodes row") {
+		val show = ShowSeasons(
+			seasons = listOf(season(1, "onServer"), season(2, "notOnServer", canGet = true)),
+		)
+
+		SeasonsRowModel.build(show, emptyMap(), 1, en)!!.showsEpisodesRow shouldBe false
+		// The status card alone still makes a row ("Get season 2")
+		SeasonsRowModel.build(show, emptyMap(), 2, en)!!.showsEpisodesRow shouldBe true
+	}
+
+	test("Library cards are kept across reloads, and replaced when the episode changed (watched after playback)") {
+		val cards = LibraryRowItems()
+		val episode = libraryItem().copy(indexNumber = 1)
+		val first = cards[episode]
+
+		cards[episode.copy()] shouldBeSameInstanceAs first
+		val watched = episode.copy(userData = UserItemDataDto(played = true, playbackPositionTicks = 0, playCount = 1,
+			isFavorite = false, key = "k", itemId = episode.id))
+		val updated = cards[watched]
+		(updated === first) shouldBe false
+		updated.baseItem shouldBe watched
+		updated.showLastPlayed shouldBe true
+		cards[watched] shouldBeSameInstanceAs updated
+	}
+
 	context("episodesRowKey") {
 		val missing = MissingEpisode(episode(2, "notOnServer"), season(4, "notOnServer"), EpisodeRow(true, null, Tint.Grey))
 
@@ -238,6 +266,65 @@ class SeasonsRowModelTests : FunSpec({
 			guard.invalidate()
 
 			guard.isCurrent(load) shouldBe false
+		}
+	}
+
+	context("PendingLibraryRefresh") {
+		test("nothing is pending until playback asks for it") {
+			PendingLibraryRefresh().take() shouldBe null
+		}
+
+		test("the reload that lands after the request uses it, and the next one doesn't") {
+			val refresh = PendingLibraryRefresh()
+			refresh.request()
+
+			val taken = refresh.take()
+			taken shouldNotBe null
+			refresh.landed(taken, libraryLoaded = true)
+
+			refresh.take() shouldBe null
+		}
+
+		test("an overlapping reload that supersedes the watched refresh still uses it") {
+			val refresh = PendingLibraryRefresh()
+			refresh.request()
+			val afterPlayback = refresh.take()
+			// A poll or a Get's reload starts before the playback one lands, which never does
+			val poll = refresh.take()
+
+			poll shouldNotBe null
+			refresh.landed(poll, libraryLoaded = true)
+			refresh.take() shouldBe null
+			refresh.landed(afterPlayback, libraryLoaded = true)
+			refresh.take() shouldBe null
+		}
+
+		test("a request made while a reload is in flight is kept for the next one") {
+			val refresh = PendingLibraryRefresh()
+			refresh.request()
+			val first = refresh.take()
+			refresh.request()
+			refresh.landed(first, libraryLoaded = true)
+
+			refresh.take() shouldNotBe null
+		}
+
+		test("a reload whose library episodes failed to load leaves the refresh pending") {
+			val refresh = PendingLibraryRefresh()
+			refresh.request()
+			val taken = refresh.take()
+			refresh.landed(taken, libraryLoaded = false)
+
+			refresh.take() shouldNotBe null
+		}
+
+		test("a reload that took nothing clears nothing") {
+			val refresh = PendingLibraryRefresh()
+			val poll = refresh.take()
+			refresh.request()
+			refresh.landed(poll, libraryLoaded = true)
+
+			refresh.take() shouldNotBe null
 		}
 	}
 

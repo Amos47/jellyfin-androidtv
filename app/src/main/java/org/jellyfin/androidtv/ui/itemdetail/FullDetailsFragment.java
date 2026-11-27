@@ -27,6 +27,7 @@ import androidx.leanback.widget.ArrayObjectAdapter;
 import androidx.leanback.widget.ClassPresenterSelector;
 import androidx.leanback.widget.HeaderItem;
 import androidx.leanback.widget.ListRow;
+import androidx.leanback.widget.ListRowPresenter;
 import androidx.leanback.widget.OnItemViewClickedListener;
 import androidx.leanback.widget.OnItemViewSelectedListener;
 import androidx.leanback.widget.Presenter;
@@ -277,6 +278,8 @@ public class FullDetailsFragment extends Fragment implements RecordingIndicatorV
                         dataRefreshService.getValue().setLastPlayedItem(null); //blank this out so a detail screen we back up to doesn't also do this
                     } else {
                         Timber.i("Updating info after playback");
+                        // Personal fork: the Episodes row's watched marks and progress follow
+                        if (seasonsRows != null) seasonsRows.refreshAfterPlayback();
                         FullDetailsFragmentHelperKt.getItem(FullDetailsFragment.this, mBaseItem.getId(), item -> {
                             if (item == null) return null;
 
@@ -1188,6 +1191,14 @@ public class FullDetailsFragment extends Fragment implements RecordingIndicatorV
     @Override
     public void onSeasonsGot() {
         FullDetailsFragmentHelperKt.refreshServerActions(this);
+    }
+
+    // Personal fork: SeasonsRowsPage, a Seasons rows card to select (focus moving off a status card that changed)
+    @Override
+    public void selectSeasonsRowsItem(@NonNull Row row, int index) {
+        int rowIndex = mRowsAdapter == null ? -1 : mRowsAdapter.indexOf(row);
+        if (rowIndex < 0 || mRowsFragment.getSelectedPosition() != rowIndex) return;
+        mRowsFragment.setSelectedPosition(rowIndex, false, new ListRowPresenter.SelectItemViewHolderTask(index));
     }
 
     private void handleResumeButtonAndFocus(BaseItemDto nextUpEpisode) {

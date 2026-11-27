@@ -7,10 +7,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.jellyfin.androidtv.R
+import org.jellyfin.androidtv.data.itemactions.ItemAction
+import org.jellyfin.androidtv.data.itemactions.ItemActionsException
+import org.jellyfin.androidtv.data.itemactions.confirmsGetSeries
 import org.jellyfin.androidtv.data.showseasons.GetResult
 import org.jellyfin.androidtv.data.showseasons.ShowSeasons
 import org.jellyfin.androidtv.data.showseasons.ShowSeasonsApi
 import org.jellyfin.androidtv.data.showseasons.ShowSeasonsException
+import org.jellyfin.sdk.model.api.BaseItemKind
 import timber.log.Timber
 import java.util.UUID
 import kotlin.coroutines.CoroutineContext
@@ -28,6 +32,9 @@ interface SeasonGetsUi {
 	fun confirm(question: UiText, confirmLabel: UiText, onConfirm: () -> Unit)
 
 	fun toast(text: UiText)
+
+	/** Closes the dialog [choose] or [confirm] has open, if any: the page went away under it. */
+	fun dismiss()
 }
 
 /** Runs [tick] once after [delayMs]; disposing the handle before then drops it. */
@@ -35,19 +42,51 @@ fun interface PollScheduler {
 	fun schedule(delayMs: Long, tick: () -> Unit): DisposableHandle
 }
 
-/** The question before Get series: [SeasonDisplay.getSeriesConfirmation], or "Get the whole series?" without the seasons. */
 /**
  * Where a choices dialog starts: on Cancel, so a remote's second OK after opening it sends nothing ([tapChoices] puts
  * Cancel last). -1 when there is no Cancel.
  */
 fun defaultChoiceIndex(choices: List<TapChoice>): Int = choices.indexOf(TapChoice.Cancel)
 
+/** The question before Get series: [SeasonDisplay.getSeriesConfirmation], or "Get the whole series?" without the seasons. */
 fun getSeriesQuestion(show: ShowSeasons?): UiText =
 	show?.let(SeasonDisplay::getSeriesConfirmation) ?: UiText(R.string.series_get_confirm_whole)
 
 /** Whether a season of [show] is on its way to the server, so its statuses change without the user doing anything. */
 fun isOnItsWay(show: ShowSeasons?): Boolean =
 	show?.seasons.orEmpty().any { it.state == REQUESTED || it.state == DOWNLOADING }
+
+/**
+ * Sharkfin's `getFailedMessage`: why Get [season] (or the series, for null) failed. A server answer says its status
+ * ("the server answered 500. Try again later."), anything else its message.
+ */
+fun getFailedMessage(season: Int?, error: Throwable): UiText {
+	val status = when (error) {
+		is ShowSeasonsException -> error.status
+		is ItemActionsException -> error.status
+		else -> null
+	}
+	val message = error.message ?: error.javaClass.simpleName
+	return when {
+		status != null && season != null -> UiText(R.string.season_get_failed_status, listOf(season, status))
+		status != null -> UiText(R.string.series_get_failed_status, listOf(status))
+		season != null -> UiText(R.string.season_get_failed, listOf(season, message))
+		else -> UiText(R.string.series_get_failed, listOf(message))
+	}
+}
+
+/**
+ * What an item page's action button says when its press failed: the series' Get series says why ([getFailedMessage]),
+ * as the Seasons rows' own Gets do, and nothing on a 409 (already on its way, or nothing left to get: the seasons only
+ * reload); any other action the page's plain "That didn't work".
+ */
+fun actionFailedMessage(type: BaseItemKind?, action: ItemAction, error: Throwable): UiText? = when {
+	!confirmsGetSeries(type, action) -> UiText(R.string.item_action_failed)
+	(error as? ItemActionsException)?.status == HTTP_CONFLICT -> null
+	else -> getFailedMessage(season = null, error)
+}
+
+private const val HTTP_CONFLICT = 409
 
 const val SEASON_POLL_INTERVAL_MS = 30_000L
 private const val REQUESTED = "requested"
@@ -133,6 +172,8 @@ class SeasonGets(
 	fun pause() {
 		resumed = false
 		cancelPoll()
+		// A dialog left open would Get from a page no longer in front
+		ui.dismiss()
 	}
 
 	/** The page was rebuilt or destroyed: this controller never polls again. */
@@ -155,7 +196,7 @@ class SeasonGets(
 				throw error
 			} catch (@Suppress("TooGenericExceptionCaught") error: Throwable) {
 				Timber.w(error, "Failed to get ${season?.let { "season $it" } ?: "the series"} of $seriesId")
-				ui.toast(failedMessage(season, error))
+				ui.toast(getFailedMessage(season, error))
 			}
 
 			try {
@@ -196,17 +237,5 @@ class SeasonGets(
 	private fun cancelPoll() {
 		pendingPoll?.dispose()
 		pendingPoll = null
-	}
-
-	private fun failedMessage(season: Int?, error: Throwable): UiText {
-		val message = error.message ?: error.javaClass.simpleName
-		return when {
-			error is ShowSeasonsException && season != null ->
-				UiText(R.string.season_get_failed_status, listOf(season, error.status))
-
-			error is ShowSeasonsException -> UiText(R.string.series_get_failed_status, listOf(error.status))
-			season != null -> UiText(R.string.season_get_failed, listOf(season, message))
-			else -> UiText(R.string.series_get_failed, listOf(message))
-		}
 	}
 }

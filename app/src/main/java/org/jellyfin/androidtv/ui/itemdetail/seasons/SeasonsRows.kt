@@ -54,10 +54,21 @@ interface SeasonsRowsPage {
 
 	/** A Get from these rows went through (or failed) and the seasons reloaded: the action buttons follow. */
 	fun onSeasonsGot()
+
+	/** Moves focus to card [index] of [row], only while focus is in that row (a reload never pulls it in from elsewhere). */
+	fun selectSeasonsRowsItem(row: Row, index: Int)
 }
 
-/** The app's alert dialogs (as the page's delete confirmation) and a toast while the page is in front. */
+/**
+ * The app's alert dialogs (as the page's delete confirmation) and a toast while the page is in front. The open dialog
+ * closes when the page pauses or the rows stop ([dismiss]), so it never Gets from a page that went away.
+ */
 class SeasonGetsDialogs(private val fragment: Fragment) : SeasonGetsUi {
+	private var open: AlertDialog? = null
+	private val pauseObserver = object : DefaultLifecycleObserver {
+		override fun onPause(owner: LifecycleOwner) = dismiss()
+	}
+
 	override fun choose(title: String?, choices: List<TapChoice>, onChoice: (TapChoice) -> Unit) {
 		val context = fragment.context ?: return
 		val dialog = AlertDialog.Builder(context)
@@ -72,7 +83,7 @@ class SeasonGetsDialogs(private val fragment: Fragment) : SeasonGetsUi {
 				requestFocus()
 			}
 		}
-		dialog.show()
+		show(dialog)
 	}
 
 	override fun confirm(question: UiText, confirmLabel: UiText, onConfirm: () -> Unit) {
@@ -84,12 +95,46 @@ class SeasonGetsDialogs(private val fragment: Fragment) : SeasonGetsUi {
 			.create()
 		// Opens on Cancel, so a second OK doesn't send the Get
 		dialog.setOnShowListener { dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.requestFocus() }
-		dialog.show()
+		show(dialog)
 	}
 
 	override fun toast(text: UiText) {
 		val context = fragment.context ?: return
 		if (fragment.isResumed) Toast.makeText(context, text.resolve(context), Toast.LENGTH_LONG).show()
+	}
+
+	override fun dismiss() {
+		val dialog = open ?: return
+		open = null
+		fragment.lifecycle.removeObserver(pauseObserver)
+		dialog.dismiss()
+	}
+
+	// One dialog at a time, watched for the page pausing until it closes
+	private fun show(dialog: AlertDialog) {
+		dismiss()
+		open = dialog
+		fragment.lifecycle.addObserver(pauseObserver)
+		dialog.setOnDismissListener {
+			if (open !== dialog) return@setOnDismissListener
+			open = null
+			fragment.lifecycle.removeObserver(pauseObserver)
+		}
+		dialog.show()
+	}
+}
+
+/**
+ * One row item per library episode, so a refresh keeps the cards that didn't change; an episode that did (watched,
+ * or played partway, after playback) gets a new item, so its card shows the new state.
+ */
+class LibraryRowItems {
+	private val byId = mutableMapOf<UUID, BaseItemDtoBaseRowItem>()
+
+	operator fun get(item: BaseItemDto): BaseItemDtoBaseRowItem {
+		val known = byId[item.id]
+		if (known != null && known.baseItem == item) return known
+		return BaseItemDtoBaseRowItem(item).apply { showLastPlayed = true }.also { byId[item.id] = it }
 	}
 }
 
@@ -126,7 +171,7 @@ class MainThreadPollScheduler : PollScheduler {
  * goes there instead, as before. Focusing or clicking a season swaps the Episodes row in place, without moving focus.
  * A load only lands on the page that started it ([SeasonsLoadGuard]), and a later failure keeps the shown rows.
  * Clicks on the status card and the dimmed episodes go to [SeasonGets], which also keeps the statuses live while the
- * page is resumed; [stop] ends that when the page rebuilds.
+ * page is resumed; [stop] ends that when the page rebuilds. A season with nothing to show has no Episodes row.
  */
 class SeasonsRowsController<P>(
 	private val fragment: P,
@@ -160,8 +205,13 @@ class SeasonsRowsController<P>(
 		private set
 	private var stopped = false
 	private val library = mutableMapOf<String, BaseItemDto>()
-	// One row item per library episode, so a refresh keeps the cards that didn't change
-	private val rowItems = mutableMapOf<UUID, BaseItemDtoBaseRowItem>()
+	// Back from playback: the next reload to land loads the library episodes again (their watched state)
+	private val libraryRefresh = PendingLibraryRefresh()
+	private val rowItems = LibraryRowItems()
+	private var seasonsRow: SeasonsListRow? = null
+	private val episodesRow by lazy { ListRow(HeaderItem(fragment.getString(R.string.lbl_episodes)), episodesAdapter) }
+	// The status card while it has focus, so a reload that gives it a Get label can move focus off it
+	private var focusedStatus: StatusItem? = null
 
 	private val gets = SeasonGets(
 		seriesId = series.id,
@@ -199,13 +249,17 @@ class SeasonsRowsController<P>(
 
 			val episodes = loadLibraryEpisodes(answer, library.toMap(), all = true)
 			if (!isCurrent(load)) return@launch
-			library.putAll(episodes)
+			library.putAll(episodes.found)
 			show = answer
 			addRows()
 		}
 	}
 
-	/** Asks the server again (after a Get, or a poll); a failure keeps the rows as they are. */
+	/**
+	 * Asks the server again (after a Get, a poll, or playback); a failure keeps the rows as they are. While a library
+	 * refresh is pending ([libraryRefresh]) it loads the library episodes again too (their watched state), instead of
+	 * only the ones the rows don't have yet.
+	 */
 	private suspend fun reload() {
 		// A stopped controller's Get may still land: its reload must not take the guard from the rebuilt page's load
 		if (show == null || stopped) return
@@ -213,15 +267,25 @@ class SeasonsRowsController<P>(
 		val answer = withContext(Dispatchers.IO) { showSeasonsApi.fullSeasons(series.id) }
 		if (!isCurrent(load) || answer == null || answer.seasons.isEmpty()) return
 
-		val episodes = loadLibraryEpisodes(answer, library.toMap(), all = false)
+		val refresh = libraryRefresh.take()
+		val episodes = loadLibraryEpisodes(answer, library.toMap(), all = refresh != null)
 		if (!isCurrent(load)) return
-		library.putAll(episodes)
+		library.putAll(episodes.found)
 		show = answer
 		update()
+		// A failed library fetch keeps the watched refresh pending, so the next reload tries it again
+		libraryRefresh.landed(refresh, libraryLoaded = episodes.allLoaded)
 	}
 
-	/** The page's Get series button went through: the seasons reload (and poll while one is on its way). */
+	/** The page's Get series button went through (or failed): the seasons reload (and poll while one is on its way). */
 	fun onSeriesGot() = gets.onSeriesGot()
+
+	/** Back on the page after playback: the rows reload in place, so the Episodes row's watched marks and progress follow. */
+	fun refreshAfterPlayback() {
+		// Pending until a reload lands with it, so a poll or a Get's reload overlapping this one can't drop it
+		libraryRefresh.request()
+		fragment.lifecycleScope.launch { reload() }
+	}
 
 	/** The page rebuilt or went away: no more polling. */
 	fun stop() {
@@ -232,6 +296,7 @@ class SeasonsRowsController<P>(
 
 	/** Selection on the page: a focused season shows its episodes. */
 	fun onItemSelected(item: Any?) {
+		focusedStatus = item as? StatusItem
 		if (item is SeasonItem) selectSeason(item.season.seasonNumber)
 	}
 
@@ -290,8 +355,10 @@ class SeasonsRowsController<P>(
 		seasonsIndex = model.selectedSeasonIndex
 		seasonsAdapter.replaceAll(model.seasons)
 		episodesAdapter.replaceAll(model.episodes.map(::adapterItem))
-		rows.add(index, SeasonsListRow(HeaderItem(fragment.getString(R.string.lbl_seasons)), seasonsAdapter) { seasonsIndex })
-		rows.add(index + 1, ListRow(HeaderItem(fragment.getString(R.string.lbl_episodes)), episodesAdapter))
+		val seasons = SeasonsListRow(HeaderItem(fragment.getString(R.string.lbl_seasons)), seasonsAdapter) { seasonsIndex }
+		seasonsRow = seasons
+		rows.add(index, seasons)
+		if (model.showsEpisodesRow) rows.add(index + 1, episodesRow)
 
 		if (index == rows.indexOf(fragment.seasonsRowsDetailsRow()) + 1) fragment.onSeasonsRowsAddedBelowButtons()
 		gets.showChanged()
@@ -299,6 +366,7 @@ class SeasonsRowsController<P>(
 
 	private fun update() {
 		val model = SeasonsRowModel.build(show, library, selectedSeason.value) ?: return
+		val focused = focusedStatus?.takeIf { episodesAdapter.indexOf(it) >= 0 }
 		select(model.selectedSeason)
 		seasonsIndex = model.selectedSeasonIndex
 		seasonsAdapter.replaceAll(model.seasons, areItemsTheSame = { old, new ->
@@ -308,6 +376,24 @@ class SeasonsRowsController<P>(
 		episodesAdapter.replaceAll(model.episodes.map(::adapterItem), areItemsTheSame = { old, new ->
 			adapterKey(old) == adapterKey(new)
 		})
+		showEpisodesRow(model.showsEpisodesRow)
+
+		if (focused == null) return
+		// Focus stays on the status card it was on (now this one), unless that card just offered a Get
+		focusedStatus = model.episodes.firstOrNull { it is StatusItem } as? StatusItem
+		focusAfterStatusChange(focused, model.episodes)?.let { fragment.selectSeasonsRowsItem(episodesRow, it) }
+	}
+
+	/** Adds the Episodes row below the Seasons row, or takes it away, so a season with nothing to show has none. */
+	private fun showEpisodesRow(shown: Boolean) {
+		val seasons = seasonsRow ?: return
+		val shownNow = rows.indexOf(episodesRow) >= 0
+		if (shown && !shownNow) {
+			val at = rows.indexOf(seasons)
+			if (at >= 0) rows.add(at + 1, episodesRow)
+		} else if (!shown && shownNow) {
+			rows.remove(episodesRow)
+		}
 	}
 
 	private fun adapterKey(item: Any): Any = when (item) {
@@ -322,6 +408,7 @@ class SeasonsRowsController<P>(
 		select(model.selectedSeason)
 		seasonsIndex = model.selectedSeasonIndex
 		episodesAdapter.replaceAll(model.episodes.map(::adapterItem))
+		showEpisodesRow(model.showsEpisodesRow)
 	}
 
 	private fun select(season: Int?) {
@@ -330,7 +417,7 @@ class SeasonsRowsController<P>(
 	}
 
 	private fun adapterItem(item: EpisodesRowItem): Any = when (item) {
-		is LibraryEpisode -> rowItems.getOrPut(item.item.id) { BaseItemDtoBaseRowItem(item.item).apply { showLastPlayed = true } }
+		is LibraryEpisode -> rowItems[item.item]
 		else -> item
 	}
 
@@ -343,15 +430,15 @@ class SeasonsRowsController<P>(
 		show: ShowSeasons,
 		known: Map<String, BaseItemDto>,
 		all: Boolean,
-	): Map<String, BaseItemDto> = withContext(Dispatchers.IO) {
+	): LoadedLibraryEpisodes = withContext(Dispatchers.IO) {
 		val userId = userRepository.currentUser.value?.id
 		val found = known.toMutableMap()
-		if (all) {
+		val allEpisodes = if (all) {
 			fetch("the episodes of ${series.id}") {
 				api.tvShowsApi.getEpisodes(seriesId = series.id, userId = userId, fields = ItemRepository.itemFields)
 					.content.items
-			}?.let { found.putAll(libraryEpisodesById(it)) }
-		}
+			}?.also { found.putAll(libraryEpisodesById(it)) }
+		} else null
 
 		val missing = missingLibraryEpisodeIds(show, found)
 		if (missing.isNotEmpty()) {
@@ -359,8 +446,11 @@ class SeasonsRowsController<P>(
 				api.itemsApi.getItems(ids = missing, userId = userId, fields = ItemRepository.itemFields).content.items
 			}?.let { found.putAll(libraryEpisodesById(it)) }
 		}
-		found
+		LoadedLibraryEpisodes(found, allLoaded = !all || allEpisodes != null)
 	}
+
+	/** [found] keyed by [libraryKey]; [allLoaded] is false when the series' episodes were asked for and failed. */
+	private class LoadedLibraryEpisodes(val found: Map<String, BaseItemDto>, val allLoaded: Boolean)
 
 	private suspend fun fetch(what: String, block: suspend () -> List<BaseItemDto>): List<BaseItemDto>? = try {
 		block()
