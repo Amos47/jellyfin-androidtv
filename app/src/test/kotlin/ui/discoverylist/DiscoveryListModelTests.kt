@@ -171,6 +171,17 @@ class DiscoveryListModelTests : FunSpec({
 		}
 	}
 
+	test("Back from Watch trailers selects a film only after a player that keeps its place in the queue (not the new player)") {
+		playerKeepsQueuePlace(newPlayerEnabled = false) shouldBe true
+		playerKeepsQueuePlace(newPlayerEnabled = true) shouldBe false
+	}
+
+	test("a Retry that fails again says so; one that loads or finds the list missing says nothing") {
+		retryFailedMessage(DiscoveryListState.Failed) shouldBe R.string.discovery_list_failed
+		retryFailedMessage(DiscoveryListState.Missing) shouldBe null
+		retryFailedMessage(DiscoveryListState.Loading) shouldBe null
+	}
+
 	test("backdropItem is the page's backdrop film, else none") {
 		val films = listOf(film(heat, "Heat"), film(ronin, "Ronin"))
 

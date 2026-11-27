@@ -114,3 +114,14 @@ fun filmAfterTrailers(queue: ActionQueue, playerQueue: List<UUID>, playerPositio
 	val filmId = queue.items.firstOrNull { it.id == playing }?.filmId ?: playing
 	return films.indexOfFirst { it.id == filmId }.takeIf { it >= 0 }
 }
+
+/**
+ * Whether the player keeps `VideoQueueManager`'s place in the queue up to date, so [filmAfterTrailers] can be trusted.
+ * The old player and the external one do; the new player (`playbackRewriteVideoEnabled`) never moves it, so after it
+ * the page selects nothing rather than the wrong film.
+ */
+fun playerKeepsQueuePlace(newPlayerEnabled: Boolean): Boolean = !newPlayerEnabled
+
+/** The toast after a Retry: the failed message when the list failed again (nothing re-renders then), else none. */
+@StringRes
+fun retryFailedMessage(state: DiscoveryListState): Int? = if (state == DiscoveryListState.Failed) R.string.discovery_list_failed else null

@@ -27,6 +27,7 @@ import org.jellyfin.androidtv.data.itemactions.actionIcon
 import org.jellyfin.androidtv.data.itemactions.playableQueue
 import org.jellyfin.androidtv.data.repository.ItemRepository
 import org.jellyfin.androidtv.data.service.BackgroundService
+import org.jellyfin.androidtv.preference.UserPreferences
 import org.jellyfin.androidtv.ui.InteractionTrackerViewModel
 import org.jellyfin.androidtv.ui.TextUnderButton
 import org.jellyfin.androidtv.ui.itemhandling.BaseItemDtoBaseRowItem
@@ -67,6 +68,7 @@ class DiscoveryListFragment : RowsSupportFragment() {
 	private val playbackLauncher by inject<PlaybackLauncher>()
 	private val interactionTracker by inject<InteractionTrackerViewModel>()
 	private val videoQueueManager by inject<VideoQueueManager>()
+	private val userPreferences by inject<UserPreferences>()
 
 	private val listId by lazy { requireNotNull(requireArguments().getString(ARGUMENT_LIST_ID)) }
 	private val rowTitle by lazy { requireArguments().getString(ARGUMENT_TITLE).orEmpty() }
@@ -149,6 +151,8 @@ class DiscoveryListFragment : RowsSupportFragment() {
 	private fun selectFilmAfterTrailers() {
 		val queue = playedTrailers ?: return
 		playedTrailers = null
+		// The new player doesn't keep the queue's place, so its place would name the wrong film
+		if (!playerKeepsQueuePlace(userPreferences[UserPreferences.playbackRewriteVideoEnabled])) return
 		val films = (shown as? DiscoveryListState.Loaded)?.page?.items.orEmpty()
 		val playerQueue = videoQueueManager.getCurrentVideoQueue().map { it.id }
 		val index = filmAfterTrailers(queue, playerQueue, videoQueueManager.getCurrentMediaPosition(), films) ?: return
@@ -164,12 +168,15 @@ class DiscoveryListFragment : RowsSupportFragment() {
 		load()
 	}
 
-	private fun load() {
+	/** [retry] is the Retry button: a list that fails again then says so, since the page itself stays as it was. */
+	private fun load(retry: Boolean = false) {
 		// The first show loads; a show after a failure tries again; a loaded or missing list stays as it is
 		if (showJob?.isActive == true) return
 		showJob = lifecycleScope.launch {
 			val state = loader.show()
-			if (state != shown && isAdded) render(state)
+			if (!isAdded) return@launch
+			if (state != shown) render(state)
+			if (retry) retryFailedMessage(state)?.let { Toast.makeText(requireContext(), it, Toast.LENGTH_SHORT).show() }
 		}
 	}
 
@@ -211,7 +218,7 @@ class DiscoveryListFragment : RowsSupportFragment() {
 	private fun watchTrailersButton(action: ItemAction) = textButton(actionIcon(action), action.label) { playTrailers(action) }
 
 	private fun messageButton(kind: DiscoveryListButton) = when (kind) {
-		DiscoveryListButton.RETRY -> textButton(R.drawable.ic_loop, getString(R.string.discovery_list_retry)) { load() }
+		DiscoveryListButton.RETRY -> textButton(R.drawable.ic_loop, getString(R.string.discovery_list_retry)) { load(retry = true) }
 		DiscoveryListButton.BACK -> textButton(R.drawable.ic_arrow_back, getString(R.string.discovery_list_back)) {
 			requireActivity().onBackPressedDispatcher.onBackPressed()
 		}
