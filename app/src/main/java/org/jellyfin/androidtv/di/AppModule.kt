@@ -18,7 +18,6 @@ import org.jellyfin.androidtv.auth.repository.UserRepositoryImpl
 import org.jellyfin.androidtv.data.discoverylists.DiscoveryListApi
 import org.jellyfin.androidtv.data.eventhandling.SocketHandler
 import org.jellyfin.androidtv.data.homerows.HomeRowsApi
-import org.jellyfin.androidtv.ui.home.HomeRebuildSignal
 import org.jellyfin.androidtv.data.homerows.HomeRowsTransport
 import org.jellyfin.androidtv.data.homerows.OkHttpHomeRowsTransport
 import org.jellyfin.androidtv.data.itemactions.ItemActionsApi
@@ -38,6 +37,7 @@ import org.jellyfin.androidtv.data.service.BackgroundService
 import org.jellyfin.androidtv.data.showseasons.ShowSeasonsApi
 import org.jellyfin.androidtv.integration.dream.DreamViewModel
 import org.jellyfin.androidtv.ui.InteractionTrackerViewModel
+import org.jellyfin.androidtv.ui.home.HomeRebuildSignal
 import org.jellyfin.androidtv.ui.itemhandling.ItemLauncher
 import org.jellyfin.androidtv.ui.navigation.Destinations
 import org.jellyfin.androidtv.ui.navigation.NavigationRepository
