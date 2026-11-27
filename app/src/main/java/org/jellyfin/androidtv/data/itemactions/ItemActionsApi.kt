@@ -28,9 +28,20 @@ data class ItemAction(
 	@SerialName("Enabled") val enabled: Boolean? = null,
 )
 
+/** One entry of an action queue (server `ActionQueueEntryDto`). For a trailer, [filmId] is the film it belongs to. */
 @Serializable
-data class ItemActionQueue(
+data class QueueEntry(
+	@SerialName("Id") @Serializable(with = UUIDSerializer::class) val id: UUID,
+	@SerialName("Title") val title: String? = null,
+	@SerialName("Subtitle") val subtitle: String? = null,
+	@SerialName("FilmId") @Serializable(with = UUIDSerializer::class) val filmId: UUID? = null,
+)
+
+/** What an action plays: the ids in play order, and (newer servers) a title per id. */
+@Serializable
+data class ActionQueue(
 	@SerialName("ItemIds") val itemIds: List<@Serializable(with = UUIDSerializer::class) UUID> = emptyList(),
+	@SerialName("Items") val items: List<QueueEntry> = emptyList(),
 )
 
 class ItemActionsException(val status: Int) : Exception("Item actions request failed with status $status")
@@ -62,10 +73,14 @@ class ItemActionsApi(private val transport: HomeRowsTransport) {
 		null
 	}
 
-	/** The item ids [actionId] plays for [itemId], in play order. Throws [ItemActionsException] on a non-2xx answer. */
-	suspend fun getQueue(itemId: UUID, actionId: String): List<UUID> {
-		val result = transport.send("GET", "Items/$itemId/Actions/$actionId/Queue")
+	/**
+	 * What [actionId] plays for [itemId], in play order. [listId] (a discovery list page) is sent when given. Throws
+	 * [ItemActionsException] on a non-2xx answer.
+	 */
+	suspend fun getQueue(itemId: UUID, actionId: String, listId: String? = null): ActionQueue {
+		val query = if (listId != null) mapOf("listId" to listId) else emptyMap()
+		val result = transport.send("GET", "Items/$itemId/Actions/$actionId/Queue", query)
 		if (result.status !in 200..299) throw ItemActionsException(result.status)
-		return json.decodeFromString<ItemActionQueue>(result.body).itemIds
+		return json.decodeFromString<ActionQueue>(result.body)
 	}
 }

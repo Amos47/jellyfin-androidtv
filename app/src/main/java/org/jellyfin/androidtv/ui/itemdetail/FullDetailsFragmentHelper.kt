@@ -642,7 +642,7 @@ private fun FullDetailsFragment.playActionQueue(item: BaseItemDto, action: ItemA
 	lifecycleScope.launch {
 		val items = try {
 			withContext(Dispatchers.IO) {
-				val ids = itemActionsApi.getQueue(item.id, action.id)
+				val ids = itemActionsApi.getQueue(item.id, action.id).itemIds
 				if (ids.isEmpty()) emptyList()
 				else inQueueOrder(ids, api.itemsApi.getItems(ids = ids, fields = ItemRepository.itemFields).content.items) { it.id }
 			}

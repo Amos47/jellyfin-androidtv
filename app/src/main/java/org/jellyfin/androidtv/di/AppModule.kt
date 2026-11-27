@@ -15,6 +15,7 @@ import org.jellyfin.androidtv.BuildConfig
 import org.jellyfin.androidtv.auth.repository.ServerRepository
 import org.jellyfin.androidtv.auth.repository.UserRepository
 import org.jellyfin.androidtv.auth.repository.UserRepositoryImpl
+import org.jellyfin.androidtv.data.discoverylists.DiscoveryListApi
 import org.jellyfin.androidtv.data.eventhandling.SocketHandler
 import org.jellyfin.androidtv.data.homerows.HomeRowsApi
 import org.jellyfin.androidtv.data.homerows.HomeRowsTransport
@@ -120,6 +121,7 @@ val appModule = module {
 
 	// Personal fork: server item actions (film page buttons), see docs/discovery-api.md in the server repository
 	single { ItemActionsApi(get()) }
+	single { DiscoveryListApi(get()) }
 
 	// Personal fork: show page with every season, see docs/discovery-api.md in the server repository
 	single { ShowSeasonsApi(get()) }

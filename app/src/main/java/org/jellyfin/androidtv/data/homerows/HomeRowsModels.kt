@@ -56,6 +56,8 @@ data class HomeRowPresentation(
 	@SerialName("CardShape") val cardShape: String,
 	@SerialName("PreferredImageType") val preferredImageType: String,
 	@SerialName("FallbackImageType") val fallbackImageType: String? = null,
+	// Personal fork: the list a row's "See all" opens; null on stock servers and rows that serve no list.
+	@SerialName("PageListId") val pageListId: String? = null,
 )
 
 /** One page of a row's items (server `HomeRowItemsDto`). */
