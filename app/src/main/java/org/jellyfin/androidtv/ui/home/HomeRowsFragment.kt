@@ -211,12 +211,15 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 			dataRefreshService.lastDeletedItemId = null
 		}
 
+		// Personal fork: always takes the rebuild flag, so a freshly built Home clears one it already shows
+		val reloadServerRows = homeResumeReloads(justLoaded, lastShownAt, SystemClock.elapsedRealtime(), homeRebuild)
+
 		if (!justLoaded) {
 			//Re-retrieve anything that needs it but delay slightly so we don't take away gui landing
 			refreshCurrentItem()
 			refreshRows()
 			// Personal fork: after a Save, Download or Get, or time away, the server's rows load again in place
-			if (shouldReloadHome(lastShownAt, SystemClock.elapsedRealtime(), homeRebuild.take())) refreshServerRows()
+			if (reloadServerRows) refreshServerRows()
 		} else {
 			justLoaded = false
 		}

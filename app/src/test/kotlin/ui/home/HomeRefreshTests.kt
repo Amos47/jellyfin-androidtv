@@ -37,4 +37,20 @@ class HomeRefreshTests : FunSpec({
 		signal.requestIfPosted("saved")
 		signal.take() shouldBe true
 	}
+
+	test("a first resume after loading consumes the flag and does not reload") {
+		val signal = HomeRebuildSignal().apply { request() }
+		homeResumeReloads(justLoaded = true, lastShownAt = null, now = 1_000, signal = signal) shouldBe false
+		signal.take() shouldBe false
+	}
+
+	test("a later resume reloads for a flag, once") {
+		val signal = HomeRebuildSignal().apply { request() }
+		homeResumeReloads(justLoaded = false, lastShownAt = 0, now = 1_000, signal = signal) shouldBe true
+		homeResumeReloads(justLoaded = false, lastShownAt = 0, now = 2_000, signal = signal) shouldBe false
+	}
+
+	test("a later resume without a flag and under 60 s does not reload") {
+		homeResumeReloads(justLoaded = false, lastShownAt = 0, now = 30_000, signal = HomeRebuildSignal()) shouldBe false
+	}
 })

@@ -126,6 +126,7 @@ val appModule = module {
 
 	// Personal fork: show page with every season, see docs/discovery-api.md in the server repository
 	single { ShowSeasonsApi(get()) }
+	// Personal fork: set by item pages after a Save, Download or Get, taken by Home
 	single { HomeRebuildSignal() }
 
 	single { SocketHandler(get(), get(), get(), get(), get(), get(), get(), get(), get(), ProcessLifecycleOwner.get().lifecycle) }

@@ -29,3 +29,12 @@ class HomeRebuildSignal {
 		if (posted != null) request()
 	}
 }
+
+/**
+ * Home's resume decision. Always takes the [signal], so a flag set while this instance was loading its rows (which
+ * already include the change) is cleared exactly once; only a later resume ([justLoaded] false) can reload.
+ */
+fun homeResumeReloads(justLoaded: Boolean, lastShownAt: Long?, now: Long, signal: HomeRebuildSignal): Boolean {
+	val needsRebuild = signal.take()
+	return !justLoaded && shouldReloadHome(lastShownAt, now, needsRebuild)
+}
