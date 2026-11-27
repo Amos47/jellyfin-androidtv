@@ -77,6 +77,12 @@ public class ItemLauncher {
                     //swallow it
                 }
 
+                // Personal fork: a wide episode or film card plays from its saved spot (episodes with their series queue)
+                if (CardClickKt.rowCardClickPlays(rowItem, adapter)) {
+                    playbackHelper.getValue().retrieveAndPlay(baseItem.getId(), false, context);
+                    return;
+                }
+
                 //specialized type handling
                 switch (baseItem.getType()) {
                     case USER_VIEW:

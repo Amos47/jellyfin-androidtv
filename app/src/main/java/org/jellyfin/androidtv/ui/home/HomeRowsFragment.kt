@@ -192,7 +192,8 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 
 	override fun onKey(v: View?, keyCode: Int, event: KeyEvent?): Boolean {
 		if (event?.action != KeyEvent.ACTION_UP) return false
-		return keyProcessor.handleKey(keyCode, currentItem, activity)
+		// Personal fork: the focused row, so a wide episode or film card's menu offers Open
+		return keyProcessor.handleKey(keyCode, currentItem, currentRow?.adapter, activity)
 	}
 
 	override fun onResume() {
