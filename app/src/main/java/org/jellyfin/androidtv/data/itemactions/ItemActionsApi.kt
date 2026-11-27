@@ -73,14 +73,22 @@ class ItemActionsApi(private val transport: HomeRowsTransport) {
 
 	/** Runs [actionId] (a `toggle` or `request` action) on [itemId] and answers the updated action; null on any failure. */
 	suspend fun post(itemId: UUID, actionId: String): ItemAction? = try {
-		val result = transport.send("POST", "Items/$itemId/Actions/$actionId")
-		if (result.status in 200..299) json.decodeFromString<ItemAction>(result.body)
-		else null
+		postOrThrow(itemId, actionId)
 	} catch (error: CancellationException) {
 		throw error
 	} catch (@Suppress("TooGenericExceptionCaught") error: Exception) {
 		Timber.w(error, "Failed to run item action $actionId for $itemId")
 		null
+	}
+
+	/**
+	 * Personal fork: [post] that says why it failed, for a caller that shows it (the show page's Get series). Throws
+	 * [ItemActionsException] on a non-2xx answer, and the transport's or the decoder's error otherwise.
+	 */
+	suspend fun postOrThrow(itemId: UUID, actionId: String): ItemAction {
+		val result = transport.send("POST", "Items/$itemId/Actions/$actionId")
+		if (result.status !in 200..299) throw ItemActionsException(result.status)
+		return json.decodeFromString<ItemAction>(result.body)
 	}
 
 	/**

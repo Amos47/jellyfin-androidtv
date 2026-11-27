@@ -5,12 +5,14 @@ import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
+import io.kotest.matchers.types.shouldBeSameInstanceAs
 import org.jellyfin.androidtv.R
 import org.jellyfin.androidtv.data.showseasons.EpisodeInfo
 import org.jellyfin.androidtv.data.showseasons.SeasonInfo
 import org.jellyfin.androidtv.data.showseasons.ShowSeasons
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
+import org.jellyfin.sdk.model.api.UserItemDataDto
 import java.util.Locale
 import java.util.UUID
 
@@ -196,6 +198,31 @@ class SeasonsRowModelTests : FunSpec({
 		SeasonsRowModel.build(show, emptyMap(), remembered[other], en)!!.selectedSeason shouldBe 2
 		remembered.remember(office, 9)
 		SeasonsRowModel.build(show, emptyMap(), remembered[office], en)!!.selectedSeason shouldBe 2
+	}
+
+	test("A season with no episodes and no status line has no Episodes row") {
+		val show = ShowSeasons(
+			seasons = listOf(season(1, "onServer"), season(2, "notOnServer", canGet = true)),
+		)
+
+		SeasonsRowModel.build(show, emptyMap(), 1, en)!!.showsEpisodesRow shouldBe false
+		// The status card alone still makes a row ("Get season 2")
+		SeasonsRowModel.build(show, emptyMap(), 2, en)!!.showsEpisodesRow shouldBe true
+	}
+
+	test("Library cards are kept across reloads, and replaced when the episode changed (watched after playback)") {
+		val cards = LibraryRowItems()
+		val episode = libraryItem().copy(indexNumber = 1)
+		val first = cards[episode]
+
+		cards[episode.copy()] shouldBeSameInstanceAs first
+		val watched = episode.copy(userData = UserItemDataDto(played = true, playbackPositionTicks = 0, playCount = 1,
+			isFavorite = false, key = "k", itemId = episode.id))
+		val updated = cards[watched]
+		(updated === first) shouldBe false
+		updated.baseItem shouldBe watched
+		updated.showLastPlayed shouldBe true
+		cards[watched] shouldBeSameInstanceAs updated
 	}
 
 	context("episodesRowKey") {

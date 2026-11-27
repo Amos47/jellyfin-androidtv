@@ -13,6 +13,7 @@ import org.jellyfin.androidtv.R
 import org.jellyfin.androidtv.data.homerows.HomeRowsHttpResult
 import org.jellyfin.androidtv.data.homerows.HomeRowsTransport
 import org.jellyfin.androidtv.data.itemactions.ItemAction
+import org.jellyfin.androidtv.data.itemactions.ItemActionsException
 import org.jellyfin.androidtv.data.itemactions.confirmsGetSeries
 import org.jellyfin.androidtv.data.showseasons.EpisodeInfo
 import org.jellyfin.androidtv.data.showseasons.SeasonInfo
@@ -56,6 +57,12 @@ private class FakeUi : SeasonGetsUi {
 
 	override fun toast(text: UiText) {
 		toasts += text
+	}
+
+	var dismissals = 0
+
+	override fun dismiss() {
+		dismissals++
 	}
 }
 
@@ -419,5 +426,50 @@ class SeasonGetsTests : FunSpec({
 		h.gets.resume()
 		h.gets.showChanged()
 		h.scheduler.live.shouldBeEmpty()
+	}
+
+	test("a page that pauses or stops takes its open dialog with it") {
+		val h = harness()
+
+		h.gets.onMissingEpisodeClicked(missingEpisode(missing.episodes.first(), missing))
+		h.gets.pause()
+		h.ui.dismissals shouldBe 1
+
+		h.gets.confirmGetSeries()
+		h.gets.stop()
+		h.ui.dismissals shouldBe 2
+	}
+
+	test("the action button's Get series says what failed as Sharkfin does; other actions keep the plain message") {
+		val getSeries = ItemAction("download", "Get series", kind = "request")
+		val save = ItemAction("save", "Save", kind = "toggle")
+
+		actionFailedMessage(BaseItemKind.SERIES, getSeries, ItemActionsException(503)) shouldBe
+			UiText(R.string.series_get_failed_status, listOf(503))
+		actionFailedMessage(BaseItemKind.SERIES, getSeries, IOException("timeout")) shouldBe
+			UiText(R.string.series_get_failed, listOf("timeout"))
+		actionFailedMessage(BaseItemKind.SERIES, save, ItemActionsException(500)) shouldBe UiText(R.string.item_action_failed)
+		actionFailedMessage(BaseItemKind.MOVIE, getSeries.copy(label = "Download"), IOException("timeout")) shouldBe
+			UiText(R.string.item_action_failed)
+	}
+
+	context("focusAfterStatusChange") {
+		val requested = season(4, "requested", episodes = missing.episodes)
+		val episodes = listOf(statusItem(missing)) + missing.episodes.map { missingEpisode(it, missing) }
+
+		test("a focused status card that turns into Get season 4 hands focus to the first episode") {
+			focusAfterStatusChange(statusItem(requested), episodes) shouldBe 1
+		}
+
+		test("with no episode card to go to, focus stays") {
+			focusAfterStatusChange(statusItem(requested), listOf(statusItem(missing))) shouldBe null
+		}
+
+		test("a card that already showed a Get label, another season, or no focused status card: focus stays") {
+			focusAfterStatusChange(statusItem(missing), episodes) shouldBe null
+			focusAfterStatusChange(statusItem(season(3, "requested")), episodes) shouldBe null
+			focusAfterStatusChange(null, episodes) shouldBe null
+			focusAfterStatusChange(statusItem(missing), listOf(statusItem(requested))) shouldBe null
+		}
 	}
 })

@@ -36,6 +36,10 @@ data class SeasonsRowModel(
 	val selectedSeasonIndex: Int
 		get() = seasons.indexOfFirst { it.season.seasonNumber == selectedSeason }.coerceAtLeast(0)
 
+	/** Whether the page shows the Episodes row: not for a season with no episodes and no status line (nothing to show). */
+	val showsEpisodesRow: Boolean
+		get() = episodes.isNotEmpty()
+
 	companion object {
 		/**
 		 * The rows for [show] with [selectedSeason] (or the default season when that one isn't listed) open. Null when
@@ -81,6 +85,19 @@ fun episodesRowKey(item: EpisodesRowItem): Any = when (item) {
 	is StatusItem -> "status"
 	is LibraryEpisode -> item.item.indexNumber?.let { "episode $it" } ?: "item ${item.item.id}"
 	is MissingEpisode -> item.episode.episodeNumber?.let { "episode $it" } ?: "missing ${item.episode.name}"
+}
+
+/**
+ * After a reload: where focus goes when it was on the status card [focused] and that card now offers a Get it didn't
+ * before (a poll turned "Requested" into "Get season 4"). OK on the card would then send a Get the user never saw
+ * appear, so focus moves to the first episode card in [episodes] (its index); null to leave focus where it is (no
+ * such change, or no episode card to go to).
+ */
+fun focusAfterStatusChange(focused: StatusItem?, episodes: List<EpisodesRowItem>): Int? {
+	if (focused == null || focused.line.getLabel != null) return null
+	val status = episodes.firstOrNull { it is StatusItem } as? StatusItem ?: return null
+	if (status.season.seasonNumber != focused.season.seasonNumber || status.line.getLabel == null) return null
+	return episodes.indexOfFirst { it !is StatusItem }.takeIf { it >= 0 }
 }
 
 /** The key the server's `ItemId` (32 hex characters) and a library id share: no dashes, lower case. */

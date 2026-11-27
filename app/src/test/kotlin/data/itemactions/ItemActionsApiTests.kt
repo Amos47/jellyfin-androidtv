@@ -133,4 +133,19 @@ class ItemActionsApiTests : FunSpec({
 		ItemActionsApi(FakeHomeRowsTransport { _, _ -> HomeRowsHttpResult(200, "not json") }).post(itemId, "save") shouldBe null
 		ItemActionsApi(FakeHomeRowsTransport { _, _ -> throw IOException("offline") }).post(itemId, "save") shouldBe null
 	}
+
+	test("postOrThrow answers the updated action, and says why a post failed") {
+		val ok = FakeHomeRowsTransport { _, _ ->
+			HomeRowsHttpResult(200, """{"Id":"download","Label":"Requested","Kind":"request","State":"requested"}""")
+		}
+		ItemActionsApi(ok).postOrThrow(itemId, "download") shouldBe
+			ItemAction("download", "Requested", kind = "request", state = "requested")
+
+		shouldThrow<ItemActionsException> {
+			ItemActionsApi(FakeHomeRowsTransport { _, _ -> HomeRowsHttpResult(503, "") }).postOrThrow(itemId, "download")
+		}.status shouldBe 503
+		shouldThrow<IOException> {
+			ItemActionsApi(FakeHomeRowsTransport { _, _ -> throw IOException("offline") }).postOrThrow(itemId, "download")
+		}.message shouldBe "offline"
+	}
 })
