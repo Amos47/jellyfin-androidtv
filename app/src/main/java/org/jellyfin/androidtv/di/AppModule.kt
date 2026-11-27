@@ -18,6 +18,7 @@ import org.jellyfin.androidtv.auth.repository.UserRepositoryImpl
 import org.jellyfin.androidtv.data.discoverylists.DiscoveryListApi
 import org.jellyfin.androidtv.data.eventhandling.SocketHandler
 import org.jellyfin.androidtv.data.homerows.HomeRowsApi
+import org.jellyfin.androidtv.ui.home.HomeRebuildSignal
 import org.jellyfin.androidtv.data.homerows.HomeRowsTransport
 import org.jellyfin.androidtv.data.homerows.OkHttpHomeRowsTransport
 import org.jellyfin.androidtv.data.itemactions.ItemActionsApi
@@ -125,6 +126,7 @@ val appModule = module {
 
 	// Personal fork: show page with every season, see docs/discovery-api.md in the server repository
 	single { ShowSeasonsApi(get()) }
+	single { HomeRebuildSignal() }
 
 	single { SocketHandler(get(), get(), get(), get(), get(), get(), get(), get(), get(), ProcessLifecycleOwner.get().lifecycle) }
 

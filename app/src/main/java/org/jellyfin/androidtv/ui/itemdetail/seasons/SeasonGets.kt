@@ -72,6 +72,8 @@ class SeasonGets(
 	/** Asks for the seasons again and updates the rows in place; the page keeps them when that fails. */
 	private val reload: suspend () -> Unit,
 	private val refreshActions: () -> Unit,
+	/** A Get was accepted (not "already on its way"): Home rebuilds its rows when it shows again. */
+	private val onGot: () -> Unit = {},
 	private val io: CoroutineContext = Dispatchers.IO,
 ) {
 	private var getting = false
@@ -148,6 +150,7 @@ class SeasonGets(
 			try {
 				val result = withContext(io) { get() }
 				Timber.i("Get ${season?.let { "season $it" } ?: "series"} of $seriesId: $result")
+				if (result == GetResult.Requested) onGot()
 			} catch (error: CancellationException) {
 				throw error
 			} catch (@Suppress("TooGenericExceptionCaught") error: Throwable) {

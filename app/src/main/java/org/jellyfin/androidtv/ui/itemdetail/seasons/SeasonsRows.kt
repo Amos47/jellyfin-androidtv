@@ -36,6 +36,7 @@ import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.itemsApi
 import org.jellyfin.sdk.api.client.extensions.tvShowsApi
 import org.jellyfin.sdk.model.api.BaseItemDto
+import org.jellyfin.androidtv.ui.home.HomeRebuildSignal
 import org.koin.android.ext.android.inject
 import timber.log.Timber
 import java.util.UUID
@@ -140,6 +141,7 @@ class SeasonsRowsController<P>(
 	private val showSeasonsApi by fragment.inject<ShowSeasonsApi>()
 	private val api by fragment.inject<ApiClient>()
 	private val userRepository by fragment.inject<UserRepository>()
+	private val homeRebuild by fragment.inject<HomeRebuildSignal>()
 
 	private val selectedSeason = MutableStateFlow<Int?>(null)
 	// Where the selected season is in the Seasons row, which the row starts on when it binds
@@ -170,6 +172,7 @@ class SeasonsRowsController<P>(
 		show = { show },
 		reload = ::reload,
 		refreshActions = { if (fragment.isAdded) fragment.onSeasonsGot() },
+		onGot = { homeRebuild.request() },
 	)
 
 	// Polls only while the page is resumed; added now, so a page already resumed starts at once

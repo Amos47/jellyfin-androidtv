@@ -1,6 +1,7 @@
 package org.jellyfin.androidtv.ui.home
 
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.View
 import androidx.leanback.app.RowsSupportFragment
@@ -41,6 +42,7 @@ import org.jellyfin.androidtv.ui.GridButton
 import org.jellyfin.androidtv.ui.browsing.CompositeClickedListener
 import org.jellyfin.androidtv.ui.browsing.CompositeSelectedListener
 import org.jellyfin.androidtv.ui.itemhandling.BaseRowItem
+import org.jellyfin.androidtv.ui.itemhandling.HomeRowItemAdapter
 import org.jellyfin.androidtv.ui.itemhandling.ItemLauncher
 import org.jellyfin.androidtv.ui.itemhandling.ItemRowAdapter
 import org.jellyfin.androidtv.ui.itemhandling.refreshItem
@@ -79,6 +81,7 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 	private val itemLauncher by inject<ItemLauncher>()
 	private val keyProcessor by inject<KeyProcessor>()
 	private val homeRowsApi by inject<HomeRowsApi>()
+	private val homeRebuild by inject<HomeRebuildSignal>()
 
 	private val helper by lazy { HomeFragmentHelper(requireContext(), userRepository, userPreferences) }
 
@@ -86,6 +89,8 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 	private var currentItem: BaseRowItem? = null
 	private var currentRow: ListRow? = null
 	private var justLoaded = true
+	// Personal fork: when Home was last in front, for shouldReloadHome
+	private var lastShownAt: Long? = null
 
 	// Special rows
 	private val notificationsRow by lazy { NotificationsHomeFragmentRow(lifecycleScope, notificationsRepository) }
@@ -210,6 +215,8 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 			//Re-retrieve anything that needs it but delay slightly so we don't take away gui landing
 			refreshCurrentItem()
 			refreshRows()
+			// Personal fork: after a Save, Download or Get, or time away, the server's rows load again in place
+			if (shouldReloadHome(lastShownAt, SystemClock.elapsedRealtime(), homeRebuild.take())) refreshServerRows()
 		} else {
 			justLoaded = false
 		}
@@ -217,6 +224,12 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 		// Update audio queue
 		Timber.i("Updating audio queue in HomeFragment (onResume)")
 		nowPlaying.update(requireContext(), adapter as MutableObjectAdapter<Row>)
+	}
+
+	override fun onPause() {
+		super.onPause()
+
+		lastShownAt = SystemClock.elapsedRealtime()
 	}
 
 	override fun onQueueStatusChanged(hasQueue: Boolean) {
@@ -234,6 +247,15 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 				val rowAdapter = (adapter[i] as? ListRow)?.adapter as? ItemRowAdapter
 				if (force) rowAdapter?.Retrieve()
 				else rowAdapter?.ReRetrieveIfNeeded()
+			}
+		}
+	}
+
+	/** Personal fork: loads the HomeRows rows again; the rows stay on screen and focus stays where it is. */
+	private fun refreshServerRows() {
+		lifecycleScope.launch(Dispatchers.IO) {
+			repeat(adapter.size()) { i ->
+				((adapter[i] as? ListRow)?.adapter as? HomeRowItemAdapter)?.Retrieve()
 			}
 		}
 	}
