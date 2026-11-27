@@ -4,6 +4,7 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.kotest.matchers.types.shouldBeSameInstanceAs
 import org.jellyfin.androidtv.R
@@ -265,6 +266,56 @@ class SeasonsRowModelTests : FunSpec({
 			guard.invalidate()
 
 			guard.isCurrent(load) shouldBe false
+		}
+	}
+
+	context("PendingLibraryRefresh") {
+		test("nothing is pending until playback asks for it") {
+			PendingLibraryRefresh().take() shouldBe null
+		}
+
+		test("the reload that lands after the request uses it, and the next one doesn't") {
+			val refresh = PendingLibraryRefresh()
+			refresh.request()
+
+			val taken = refresh.take()
+			taken shouldNotBe null
+			refresh.landed(taken)
+
+			refresh.take() shouldBe null
+		}
+
+		test("an overlapping reload that supersedes the watched refresh still uses it") {
+			val refresh = PendingLibraryRefresh()
+			refresh.request()
+			val afterPlayback = refresh.take()
+			// A poll or a Get's reload starts before the playback one lands, which never does
+			val poll = refresh.take()
+
+			poll shouldNotBe null
+			refresh.landed(poll)
+			refresh.take() shouldBe null
+			refresh.landed(afterPlayback)
+			refresh.take() shouldBe null
+		}
+
+		test("a request made while a reload is in flight is kept for the next one") {
+			val refresh = PendingLibraryRefresh()
+			refresh.request()
+			val first = refresh.take()
+			refresh.request()
+			refresh.landed(first)
+
+			refresh.take() shouldNotBe null
+		}
+
+		test("a reload that took nothing clears nothing") {
+			val refresh = PendingLibraryRefresh()
+			val poll = refresh.take()
+			refresh.request()
+			refresh.landed(poll)
+
+			refresh.take() shouldNotBe null
 		}
 	}
 

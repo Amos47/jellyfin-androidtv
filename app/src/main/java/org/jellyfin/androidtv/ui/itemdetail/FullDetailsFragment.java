@@ -1193,6 +1193,7 @@ public class FullDetailsFragment extends Fragment implements RecordingIndicatorV
         FullDetailsFragmentHelperKt.refreshServerActions(this);
     }
 
+    // Personal fork: SeasonsRowsPage, a Seasons rows card to select (focus moving off a status card that changed)
     @Override
     public void selectSeasonsRowsItem(@NonNull Row row, int index) {
         int rowIndex = mRowsAdapter == null ? -1 : mRowsAdapter.indexOf(row);

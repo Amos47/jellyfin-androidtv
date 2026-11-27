@@ -77,11 +77,16 @@ fun getFailedMessage(season: Int?, error: Throwable): UiText {
 
 /**
  * What an item page's action button says when its press failed: the series' Get series says why ([getFailedMessage]),
- * as the Seasons rows' own Gets do; any other action the page's plain "That didn't work".
+ * as the Seasons rows' own Gets do, and nothing on a 409 (already on its way, or nothing left to get: the seasons only
+ * reload); any other action the page's plain "That didn't work".
  */
-fun actionFailedMessage(type: BaseItemKind?, action: ItemAction, error: Throwable): UiText =
-	if (confirmsGetSeries(type, action)) getFailedMessage(season = null, error)
-	else UiText(R.string.item_action_failed)
+fun actionFailedMessage(type: BaseItemKind?, action: ItemAction, error: Throwable): UiText? = when {
+	!confirmsGetSeries(type, action) -> UiText(R.string.item_action_failed)
+	(error as? ItemActionsException)?.status == HTTP_CONFLICT -> null
+	else -> getFailedMessage(season = null, error)
+}
+
+private const val HTTP_CONFLICT = 409
 
 const val SEASON_POLL_INTERVAL_MS = 30_000L
 private const val REQUESTED = "requested"

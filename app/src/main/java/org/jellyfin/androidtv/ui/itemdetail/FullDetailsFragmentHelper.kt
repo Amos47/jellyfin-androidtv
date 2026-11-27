@@ -636,10 +636,10 @@ private fun FullDetailsFragment.postAction(item: BaseItemDto, button: TextUnderB
 		if (confirmsGetSeries(item.type, action) && mBaseItem?.id == item.id) seasonsRows?.onSeriesGot()
 
 		if (posted == null) {
-			// The press is dropped quietly when the page is no longer in front
-			if (isResumed) {
-				val message = actionFailedMessage(item.type, action, checkNotNull(failure)).resolve(requireContext())
-				Toast.makeText(requireContext(), message, Toast.LENGTH_LONG).show()
+			// The press is dropped quietly when the page is no longer in front, and a Get series 409 is quiet too
+			val message = actionFailedMessage(item.type, action, checkNotNull(failure))
+			if (isResumed && message != null) {
+				Toast.makeText(requireContext(), message.resolve(requireContext()), Toast.LENGTH_LONG).show()
 			}
 			return@launch
 		}

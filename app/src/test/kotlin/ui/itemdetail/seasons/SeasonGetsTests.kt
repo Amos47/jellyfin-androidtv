@@ -453,6 +453,14 @@ class SeasonGetsTests : FunSpec({
 			UiText(R.string.item_action_failed)
 	}
 
+	test("a 409 on the action button's Get series says nothing (it only reloads), as the rows' own Gets") {
+		val getSeries = ItemAction("download", "Get series", kind = "request")
+
+		actionFailedMessage(BaseItemKind.SERIES, getSeries, ItemActionsException(409)) shouldBe null
+		actionFailedMessage(BaseItemKind.MOVIE, getSeries.copy(label = "Download"), ItemActionsException(409)) shouldBe
+			UiText(R.string.item_action_failed)
+	}
+
 	context("focusAfterStatusChange") {
 		val requested = season(4, "requested", episodes = missing.episodes)
 		val episodes = listOf(statusItem(missing)) + missing.episodes.map { missingEpisode(it, missing) }

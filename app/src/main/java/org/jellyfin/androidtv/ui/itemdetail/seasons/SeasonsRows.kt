@@ -205,6 +205,8 @@ class SeasonsRowsController<P>(
 		private set
 	private var stopped = false
 	private val library = mutableMapOf<String, BaseItemDto>()
+	// Back from playback: the next reload to land loads the library episodes again (their watched state)
+	private val libraryRefresh = PendingLibraryRefresh()
 	private val rowItems = LibraryRowItems()
 	private var seasonsRow: SeasonsListRow? = null
 	private val episodesRow by lazy { ListRow(HeaderItem(fragment.getString(R.string.lbl_episodes)), episodesAdapter) }
@@ -254,21 +256,24 @@ class SeasonsRowsController<P>(
 	}
 
 	/**
-	 * Asks the server again (after a Get, or a poll); a failure keeps the rows as they are. [refreshLibrary] loads the
-	 * library episodes again too (their watched state), instead of only the ones the rows don't have yet.
+	 * Asks the server again (after a Get, a poll, or playback); a failure keeps the rows as they are. While a library
+	 * refresh is pending ([libraryRefresh]) it loads the library episodes again too (their watched state), instead of
+	 * only the ones the rows don't have yet.
 	 */
-	private suspend fun reload(refreshLibrary: Boolean = false) {
+	private suspend fun reload() {
 		// A stopped controller's Get may still land: its reload must not take the guard from the rebuilt page's load
 		if (show == null || stopped) return
 		val load = guard.start()
 		val answer = withContext(Dispatchers.IO) { showSeasonsApi.fullSeasons(series.id) }
 		if (!isCurrent(load) || answer == null || answer.seasons.isEmpty()) return
 
-		val episodes = loadLibraryEpisodes(answer, library.toMap(), all = refreshLibrary)
+		val refresh = libraryRefresh.take()
+		val episodes = loadLibraryEpisodes(answer, library.toMap(), all = refresh != null)
 		if (!isCurrent(load)) return
 		library.putAll(episodes)
 		show = answer
 		update()
+		libraryRefresh.landed(refresh)
 	}
 
 	/** The page's Get series button went through (or failed): the seasons reload (and poll while one is on its way). */
@@ -276,7 +281,9 @@ class SeasonsRowsController<P>(
 
 	/** Back on the page after playback: the rows reload in place, so the Episodes row's watched marks and progress follow. */
 	fun refreshAfterPlayback() {
-		fragment.lifecycleScope.launch { reload(refreshLibrary = true) }
+		// Pending until a reload lands with it, so a poll or a Get's reload overlapping this one can't drop it
+		libraryRefresh.request()
+		fragment.lifecycleScope.launch { reload() }
 	}
 
 	/** The page rebuilt or went away: no more polling. */

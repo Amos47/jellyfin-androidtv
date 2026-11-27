@@ -139,6 +139,28 @@ class SeasonsLoadGuard {
 }
 
 /**
+ * Personal fork: the library refresh asked for on Back from playback (watched marks and progress). It stays pending
+ * until a reload that took it lands, so a poll or a Get's reload that supersedes the playback one still refreshes the
+ * library. A reload [take]s it as it starts and calls [landed] with what it took once it has updated the rows.
+ */
+class PendingLibraryRefresh {
+	private var requested = 0
+	private var done = 0
+
+	fun request() {
+		requested++
+	}
+
+	/** What a starting reload covers; null when no refresh is pending. */
+	fun take(): Int? = requested.takeIf { it != done }
+
+	/** The reload that [take]s [taken] landed: those requests are done, later ones stay pending. */
+	fun landed(taken: Int?) {
+		if (taken != null && taken > done) done = taken
+	}
+}
+
+/**
  * Personal fork: the season each series page last showed, kept by the page (FullDetailsFragment), which outlives its
  * rows: Back from an episode rebuilds the rows, and they open on this season again instead of the default.
  */
