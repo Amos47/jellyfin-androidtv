@@ -200,4 +200,31 @@ class ServerHomeRowsTests : FunSpec({
 			launcherRow(emptyList()) shouldBe null
 		}
 	}
+	context("seeAllFor") {
+		fun loaded(style: ServerRowStyle, pageListId: String?) = LoadedServerRow(
+			row(),
+			HomeRowItems(UUID.randomUUID(), "Heist films", listOf(item(BaseItemKind.MOVIE)), presentation = HomeRowPresentation("Poster", "Primary", pageListId = pageListId)),
+			"Heist films",
+			style,
+		)
+
+		test("is the list id of a row whose presentation names a list page") {
+			seeAllFor(loaded(ServerRowStyle.POSTER, "heist-films")) shouldBe "heist-films"
+			seeAllFor(loaded(ServerRowStyle.THUMB, "heist-films")) shouldBe "heist-films"
+		}
+
+		test("keeps a user list id as the server sent it") {
+			seeAllFor(loaded(ServerRowStyle.POSTER, "user:abc")) shouldBe "user:abc"
+		}
+
+		test("is null without a list page (stock servers) or with a blank one") {
+			seeAllFor(loaded(ServerRowStyle.POSTER, null)) shouldBe null
+			seeAllFor(loaded(ServerRowStyle.POSTER, " ")) shouldBe null
+		}
+
+		test("is null for library rows, which aren't drawn as cards") {
+			seeAllFor(loaded(ServerRowStyle.LIBRARY_BUTTONS, "x")) shouldBe null
+			seeAllFor(loaded(ServerRowStyle.LIBRARY_TILES, "x")) shouldBe null
+		}
+	}
 })

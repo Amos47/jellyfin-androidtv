@@ -9,6 +9,7 @@ import org.jellyfin.androidtv.constant.QueryType;
 import org.jellyfin.androidtv.data.model.ChapterItemInfo;
 import org.jellyfin.androidtv.preference.LibraryPreferences;
 import org.jellyfin.androidtv.preference.PreferencesRepository;
+import org.jellyfin.androidtv.ui.home.serverrows.SeeAllButton;
 import org.jellyfin.androidtv.ui.navigation.Destination;
 import org.jellyfin.androidtv.ui.navigation.Destinations;
 import org.jellyfin.androidtv.ui.navigation.NavigationRepository;
@@ -254,6 +255,12 @@ public class ItemLauncher {
 
 
             case GridButton:
+                // Personal fork: a server home row's See all card opens its list page
+                if (((GridButtonBaseRowItem) rowItem).getGridButton() instanceof SeeAllButton) {
+                    SeeAllButton seeAll = (SeeAllButton) ((GridButtonBaseRowItem) rowItem).getGridButton();
+                    navigationRepository.getValue().navigate(Destinations.INSTANCE.discoveryList(seeAll.getListId(), seeAll.getTitle()));
+                    break;
+                }
                 switch (((GridButtonBaseRowItem) rowItem).getGridButton().getId()) {
                     case LiveTvOption.LIVE_TV_GUIDE_OPTION_ID:
                         navigationRepository.getValue().navigate(Destinations.INSTANCE.getLiveTvGuide());

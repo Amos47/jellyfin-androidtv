@@ -11,6 +11,7 @@ import org.jellyfin.androidtv.ui.browsing.ByLetterFragment
 import org.jellyfin.androidtv.ui.browsing.CollectionFragment
 import org.jellyfin.androidtv.ui.browsing.GenericFolderFragment
 import org.jellyfin.androidtv.ui.browsing.SuggestedMoviesFragment
+import org.jellyfin.androidtv.ui.discoverylist.DiscoveryListFragment
 import org.jellyfin.androidtv.ui.home.HomeFragment
 import org.jellyfin.androidtv.ui.itemdetail.FullDetailsFragment
 import org.jellyfin.androidtv.ui.itemdetail.ItemListFragment
@@ -79,6 +80,12 @@ object Destinations {
 		fragmentDestination<SuggestedMoviesFragment> {
 			putString(Extras.Folder, Json.encodeToString(item))
 		}
+
+	// Personal fork: a discovery list's page (a Home row's See all)
+	fun discoveryList(listId: String, title: String) = fragmentDestination<DiscoveryListFragment> {
+		putString(DiscoveryListFragment.ARGUMENT_LIST_ID, listId)
+		putString(DiscoveryListFragment.ARGUMENT_TITLE, title)
+	}
 
 	// Item details
 	fun itemDetails(item: UUID) = fragmentDestination<FullDetailsFragment> {

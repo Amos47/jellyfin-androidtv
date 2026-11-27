@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.leanback.widget.HeaderItem
 import androidx.leanback.widget.ListRow
 import androidx.leanback.widget.Row
+import org.jellyfin.androidtv.R
 import org.jellyfin.androidtv.constant.ChangeTriggerType
 import org.jellyfin.androidtv.constant.ImageType
 import org.jellyfin.androidtv.data.querying.GetUserViewsRequest
@@ -39,7 +40,10 @@ class HomeFragmentServerRow(
 					ServerRowStyle.SQUARE -> squarePresenter
 					else -> thumbPresenter
 				}
-				HomeRowItemAdapter(context, loaded.row.id, loaded.style == ServerRowStyle.POSTER, presenter, rowsAdapter).apply {
+				val seeAll = seeAllFor(loaded)?.let { listId ->
+					SeeAllButton(listId, loaded.title, context.getString(R.string.discovery_list_see_all))
+				}
+				HomeRowItemAdapter(context, loaded.row.id, loaded.style == ServerRowStyle.POSTER, presenter, rowsAdapter, seeAll).apply {
 					setReRetrieveTriggers(changeTriggers)
 				}
 			}

@@ -48,6 +48,15 @@ data class LoadedServerRow(
 )
 
 /**
+ * The list a row's "See all" card opens: the presentation's list page (discovery rows and user lists), or null when the
+ * row has none (stock servers, rows that aren't lists). Library rows aren't drawn as cards, so they never get one.
+ */
+fun seeAllFor(row: LoadedServerRow): String? = when (row.style) {
+	ServerRowStyle.LIBRARY_BUTTONS, ServerRowStyle.LIBRARY_TILES -> null
+	else -> row.items.presentation.pageListId?.takeIf { it.isNotBlank() }
+}
+
+/**
  * Loads the server layout and every shown row's first page, in parallel. Returns null on a stock server, or when the
  * layout can't be loaded, so the caller falls back to the stock sections. A row that fails or takes longer than
  * [timeout] is left out.

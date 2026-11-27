@@ -85,4 +85,7 @@
 	<string name="series_get_failed_status">Couldn\'t get the series: the server answered %1$d. Try again later.</string>
 	<string name="season_get_failed">Couldn\'t get season %1$d: %2$s</string>
 	<string name="series_get_failed">Couldn\'t get the series: %1$s</string>
+
+	<!-- Discovery lists: a Home row's See all card and the list page -->
+	<string name="discovery_list_see_all">See all</string>
 </resources>
