@@ -48,6 +48,7 @@ import org.jellyfin.androidtv.ui.itemhandling.ItemRowAdapter
 import org.jellyfin.androidtv.ui.itemhandling.refreshItem
 import org.jellyfin.androidtv.ui.navigation.Destinations
 import org.jellyfin.androidtv.ui.home.serverrows.HomeFragmentServerRow
+import org.jellyfin.androidtv.ui.home.serverrows.LoadedServerRow
 import org.jellyfin.androidtv.ui.home.serverrows.buildServerRows
 import org.jellyfin.androidtv.ui.navigation.NavigationRepository
 import org.jellyfin.androidtv.ui.playback.AudioEventListener
@@ -63,6 +64,7 @@ import org.jellyfin.sdk.model.api.LibraryChangedMessage
 import org.jellyfin.sdk.model.api.UserDataChangedMessage
 import org.koin.android.ext.android.inject
 import timber.log.Timber
+import java.util.UUID
 import kotlin.time.Duration.Companion.seconds
 
 class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyListener {
@@ -91,6 +93,9 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 	private var justLoaded = true
 	// Personal fork: when Home was last in front, for shouldReloadHome
 	private var lastShownAt: Long? = null
+	// Personal fork: the server rows Home shows, by id and as rows, for refreshServerRows; null on a stock Home
+	private var serverRowIds: List<UUID>? = null
+	private var serverListRows: List<Row> = emptyList()
 
 	// Special rows
 	private val notificationsRow by lazy { NotificationsHomeFragmentRow(lifecycleScope, notificationsRepository) }
@@ -145,7 +150,10 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 				// Add rows in order
 				notificationsRow.addToRowsAdapter(requireContext(), cardPresenter, adapter as MutableObjectAdapter<Row>)
 				nowPlaying.addToRowsAdapter(requireContext(), cardPresenter, adapter as MutableObjectAdapter<Row>)
+				val firstServerRow = adapter.size()
 				for (row in rows) row.addToRowsAdapter(requireContext(), cardPresenter, adapter as MutableObjectAdapter<Row>)
+				// Personal fork: remember the server rows, so a reload can tell when they changed
+				if (serverRows != null) trackServerRows(serverRows, firstServerRow)
 
 				// Wire up Live TV sibling rows so the On Now row removes the buttons row when empty
 				@Suppress("UNCHECKED_CAST")
@@ -254,14 +262,81 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 		}
 	}
 
-	/** Personal fork: loads the HomeRows rows again; the rows stay on screen and focus stays where it is. */
+	/** Personal fork: the server rows added from [first] on, as [loaded]. */
+	private fun trackServerRows(loaded: List<LoadedServerRow>, first: Int) {
+		serverRowIds = loaded.map { it.row.id }
+		serverListRows = (first until adapter.size()).mapNotNull { adapter[it] as? Row }
+	}
+
+	/**
+	 * Personal fork: loads the HomeRows layout and rows again. The same rows get their new items in place, keeping
+	 * focus. When rows appeared, went or moved (a Save fills the Saved row, hidden while empty), the rows are brought up
+	 * to date in place too.
+	 */
 	private fun refreshServerRows() {
-		lifecycleScope.launch(Dispatchers.IO) {
-			repeat(adapter.size()) { i ->
-				((adapter[i] as? ListRow)?.adapter as? HomeRowItemAdapter)?.Retrieve()
+		val shown = serverRowIds ?: return
+		lifecycleScope.launch {
+			val fresh = withContext(Dispatchers.IO) { buildServerRows(homeRowsApi) } ?: return@launch
+			// Another reload got there first
+			if (serverRowIds !== shown || view == null) return@launch
+
+			if (!serverRowsChanged(shown, fresh.map { it.row.id })) {
+				for (row in serverListRows) {
+					val rowAdapter = (row as? ListRow)?.adapter as? HomeRowItemAdapter ?: continue
+					fresh.find { it.row.id == rowAdapter.rowId }?.let { rowAdapter.setInitialItems(it.items.items) }
+				}
+			} else {
+				rebuildServerRows(shown, fresh)
 			}
 		}
 	}
+
+	/**
+	 * Personal fork: brings the server rows to [fresh] in place. Rows still shown stay (with their new items), so the
+	 * focused one keeps focus; rows gone are removed and new ones go in at their place. When the focused row went, focus
+	 * goes to the row now in its place.
+	 */
+	private fun rebuildServerRows(shown: List<UUID>, fresh: List<LoadedServerRow>) {
+		@Suppress("UNCHECKED_CAST")
+		val rowsAdapter = adapter as MutableObjectAdapter<Row>
+		val selectedServerRow = serverListRows.indexOf(rowsAdapter[selectedPosition])
+		val existing = shown.zip(serverListRows).toMap()
+		val freshIds = fresh.map { it.row.id }
+
+		for ((id, row) in existing) if (id !in freshIds) rowsAdapter.remove(row)
+		// Server rows are the last rows: they start after the rows still on screen
+		val first = rowsAdapter.size() - existing.count { (id, row) -> id in freshIds && rowsAdapter.indexOfRow(row) >= 0 }
+		val cardPresenter = CardPresenter()
+		fresh.forEachIndexed { index, loaded ->
+			val position = first + index
+			val row = existing[loaded.row.id]?.takeIf { rowsAdapter.indexOfRow(it) >= 0 }
+			if (row == null) {
+				// A new row is added at the end, then moved to its place
+				HomeFragmentServerRow(loaded).addToRowsAdapter(requireContext(), cardPresenter, rowsAdapter)
+				val added = rowsAdapter[rowsAdapter.size() - 1] ?: return@forEachIndexed
+				if (rowsAdapter.size() - 1 != position) {
+					rowsAdapter.remove(added)
+					rowsAdapter.add(position, added)
+				}
+			} else {
+				if (rowsAdapter.indexOfRow(row) != position) {
+					rowsAdapter.remove(row)
+					rowsAdapter.add(position, row)
+				}
+				((row as? ListRow)?.adapter as? HomeRowItemAdapter)?.setInitialItems(loaded.items.items)
+			}
+		}
+		trackServerRows(fresh, first)
+
+		// The focused row was removed: focus goes to the row now in its place
+		if (selectedServerRow >= 0 && shown[selectedServerRow] !in freshIds) {
+			val target = serverRowFocusAfterRebuild(shown, selectedServerRow, freshIds)
+			if (target >= 0) setSelectedPosition(first + target, false)
+		}
+	}
+
+	private fun MutableObjectAdapter<Row>.indexOfRow(row: Row?): Int =
+		if (row == null) -1 else (0 until size()).indexOfFirst { this[it] === row }
 
 	private fun refreshCurrentItem() {
 		val adapter = currentRow?.adapter as? ItemRowAdapter ?: return

@@ -1,5 +1,6 @@
 package org.jellyfin.androidtv.ui.home
 
+import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
 // Personal fork: Home reloads its server rows after a Save, Download or Get on an item page, and after time away, as
@@ -37,4 +38,21 @@ class HomeRebuildSignal {
 fun homeResumeReloads(justLoaded: Boolean, lastShownAt: Long?, now: Long, signal: HomeRebuildSignal): Boolean {
 	val needsRebuild = signal.take()
 	return !justLoaded && shouldReloadHome(lastShownAt, now, needsRebuild)
+}
+
+/**
+ * Whether a reload shows other server rows, or the same in another order, than Home shows now ([shown]). Then Home
+ * rebuilds its server rows, as the web's haveHomeRowsChanged; otherwise their items are replaced in place. A Save fills
+ * the Saved row, for one, which was left out while empty.
+ */
+fun serverRowsChanged(shown: List<UUID>, fresh: List<UUID>): Boolean = shown != fresh
+
+/**
+ * Which of the [fresh] rows takes focus after a rebuild, from the [selected] index among the [shown] rows: the same row
+ * when it is still shown, else the row now in its place. -1 when there is none, or focus wasn't on a server row.
+ */
+fun serverRowFocusAfterRebuild(shown: List<UUID>, selected: Int, fresh: List<UUID>): Int {
+	if (selected !in shown.indices || fresh.isEmpty()) return -1
+	val same = fresh.indexOf(shown[selected])
+	return if (same >= 0) same else minOf(selected, fresh.lastIndex)
 }

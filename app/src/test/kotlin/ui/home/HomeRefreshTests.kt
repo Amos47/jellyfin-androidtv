@@ -2,6 +2,7 @@ package org.jellyfin.androidtv.ui.home
 
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
+import java.util.UUID
 
 class HomeRefreshTests : FunSpec({
 	test("a needed rebuild reloads at once") {
@@ -52,5 +53,34 @@ class HomeRefreshTests : FunSpec({
 
 	test("a later resume without a flag and under 60 s does not reload") {
 		homeResumeReloads(justLoaded = false, lastShownAt = 0, now = 30_000, signal = HomeRebuildSignal()) shouldBe false
+	}
+
+	val continueWatching = UUID.randomUUID()
+	val saved = UUID.randomUUID()
+	val comedy = UUID.randomUUID()
+
+	test("the same rows in the same order reload in place") {
+		serverRowsChanged(listOf(continueWatching, comedy), listOf(continueWatching, comedy)) shouldBe false
+	}
+
+	test("a row that appears, goes or moves rebuilds the rows") {
+		// A Save fills the Saved row, which was hidden while empty
+		serverRowsChanged(listOf(continueWatching, comedy), listOf(continueWatching, saved, comedy)) shouldBe true
+		serverRowsChanged(listOf(continueWatching, saved, comedy), listOf(continueWatching, comedy)) shouldBe true
+		serverRowsChanged(listOf(continueWatching, comedy), listOf(comedy, continueWatching)) shouldBe true
+	}
+
+	test("after a rebuild focus stays on the same row, wherever it is now") {
+		serverRowFocusAfterRebuild(listOf(continueWatching, comedy), 1, listOf(continueWatching, saved, comedy)) shouldBe 2
+	}
+
+	test("after a rebuild that dropped the focused row, focus takes the row now in its place") {
+		serverRowFocusAfterRebuild(listOf(continueWatching, saved, comedy), 1, listOf(continueWatching, comedy)) shouldBe 1
+		serverRowFocusAfterRebuild(listOf(continueWatching, saved), 1, listOf(continueWatching)) shouldBe 0
+	}
+
+	test("after a rebuild with no rows, or with focus outside the server rows, nothing is picked") {
+		serverRowFocusAfterRebuild(listOf(continueWatching), 0, emptyList()) shouldBe -1
+		serverRowFocusAfterRebuild(listOf(continueWatching), -1, listOf(continueWatching)) shouldBe -1
 	}
 })
