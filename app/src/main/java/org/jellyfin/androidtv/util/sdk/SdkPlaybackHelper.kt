@@ -29,9 +29,22 @@ import org.jellyfin.sdk.model.api.ItemFilter
 import org.jellyfin.sdk.model.api.ItemSortBy
 import org.jellyfin.sdk.model.api.MediaType
 import org.jellyfin.sdk.model.extensions.ticks
+import timber.log.Timber
 import java.util.UUID
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
+
+// Personal fork: runs [block] and returns null (after logging) when the server can't return the item, e.g. 404, a network
+// error or a deleted item. Cancellation is rethrown so a cancelled launch still ends.
+internal suspend fun <T> retrievingOrNull(block: suspend () -> T): T? = try {
+	block()
+} catch (e: CancellationException) {
+	throw e
+} catch (e: Exception) {
+	Timber.e(e, "Unable to retrieve the item to play")
+	null
+}
 
 class SdkPlaybackHelper(
 	private val api: ApiClient,
@@ -272,9 +285,16 @@ class SdkPlaybackHelper(
 				userPreferences[UserPreferences.resumeSubtractDuration].toIntOrNull()?.seconds
 					?: Duration.ZERO
 
-			val item = withContext(Dispatchers.IO) {
-				val response by api.userLibraryApi.getItem(itemId)
-				response
+			// Personal fork: a missing item shows a message instead of crashing the app
+			val item = retrievingOrNull {
+				withContext(Dispatchers.IO) {
+					val response by api.userLibraryApi.getItem(itemId)
+					response
+				}
+			}
+			if (item == null) {
+				Toast.makeText(context, R.string.msg_cannot_play, Toast.LENGTH_LONG).show()
+				return@launch
 			}
 
 			val pos = item.userData?.playbackPositionTicks?.ticks?.minus(resumeSubtractDuration) ?: Duration.ZERO
@@ -307,11 +327,18 @@ class SdkPlaybackHelper(
 				userPreferences[UserPreferences.resumeSubtractDuration].toIntOrNull()?.seconds
 					?: Duration.ZERO
 
-			val items = withContext(Dispatchers.IO) {
-				val response by api.itemsApi.getItems(
-					ids = itemIds,
-				)
-				response.items
+			// Personal fork: a missing item shows a message instead of crashing the app
+			val items = retrievingOrNull {
+				withContext(Dispatchers.IO) {
+					val response by api.itemsApi.getItems(
+						ids = itemIds,
+					)
+					response.items
+				}
+			}
+			if (items.isNullOrEmpty()) {
+				Toast.makeText(context, R.string.msg_cannot_play, Toast.LENGTH_LONG).show()
+				return@launch
 			}
 
 			val pos = position?.ticks ?: items[0].userData?.playbackPositionTicks?.ticks?.minus(

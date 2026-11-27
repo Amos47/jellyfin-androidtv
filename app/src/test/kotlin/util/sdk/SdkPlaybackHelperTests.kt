@@ -1,6 +1,7 @@
 package org.jellyfin.androidtv.util.sdk
 
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.matchers.shouldBe
 import io.mockk.every
 import io.mockk.mockk
@@ -13,6 +14,7 @@ import org.jellyfin.androidtv.ui.playback.PlaybackLauncher
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 import java.util.UUID
+import kotlin.coroutines.cancellation.CancellationException
 
 private fun episode() = BaseItemDto(id = UUID.randomUUID(), type = BaseItemKind.EPISODE)
 
@@ -38,5 +40,18 @@ class SdkPlaybackHelperTests : FunSpec({
 
 		tracker.getShowStillWatching() shouldBe false
 		verify { launcher.launch(any(), queue, 1000, any(), 0, false) }
+	}
+
+	// Personal fork: a missing item (404, network error) must not crash the app
+	test("retrievingOrNull returns the value when the block succeeds") {
+		retrievingOrNull { 42 } shouldBe 42
+	}
+
+	test("retrievingOrNull returns null when the block throws") {
+		retrievingOrNull<Int> { throw IllegalStateException("404") } shouldBe null
+	}
+
+	test("retrievingOrNull rethrows cancellation") {
+		shouldThrow<CancellationException> { retrievingOrNull<Int> { throw CancellationException("cancelled") } }
 	}
 })
