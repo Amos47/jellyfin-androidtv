@@ -201,6 +201,7 @@
             app:layout_constraintTop_toBottomOf="@id/details_content_bottom"
             tools:visibility="visible" />
 
+        <!-- Personal fork: the buttons start after "Not in your library" (stock: guide_main_start); while it is gone they start where they always did -->
         <LinearLayout
             android:id="@+id/fdButtonRow"
             android:layout_width="0dp"
