@@ -282,7 +282,12 @@ Statuses: **Planned** → **In progress** → **Implemented** (unit tested, buil
     series / Cancel; a coming one says "Downloading to your server". Get series always confirms first, from the rows
     and from the server's Get series button (which often sits under Other options).
   - While a season is requested or downloading, the rows reload every 30 s while the page is in front; focus stays
-    on its card through a reload. Leaving the page or nothing left on its way stops it.
+    on its card through a reload. Leaving the page or nothing left on its way stops it. A focused "Requested" status
+    card that a reload turns into "Get season N" hands focus to the first episode, so OK can't send a Get unseen.
+  - The server's Get series button says why it failed, as Sharkfin does ("Couldn't get the series: the server answered
+    500"), is quiet on a 409, and reloads the seasons either way. A Get dialog closes when the page is left.
+  - After playback the Episodes row reloads the library episodes, so a watched tick shows on the card just played. A
+    season with no episodes and no status line has no Episodes row.
   - "Get" fetches to the server through Sonarr; nothing is saved to the TV. States come from the server.
   - Stock server, or FullSeasons failing on the first load: today's Seasons row.
 - **Location:** `ui/itemdetail/seasons/` (`SeasonDisplay`, `SeasonsRowModel`, `SeasonsRows`, `SeasonGets`, the card
@@ -291,6 +296,8 @@ Statuses: **Planned** → **In progress** → **Implemented** (unit tested, buil
 - **Tests:** `SeasonDisplayTests`, `SeasonsRowModelTests`, `SeasonGetsTests`, `ShowSeasonsApiTests`.
 - **Checked:** on the `tv_api34` emulator against the local server on 2026-11-26, with a proxy making seasons gettable
   and answering every Get itself (the local server has no Sonarr). Branch `feature/tv-show-seasons`, not merged.
+  The review fixes (branch `fix/tv-fixups`) were checked the same way on 2026-11-27, with playback reports answered by
+  the proxy and the watched state faked there, so watch history was unchanged.
 - **API:** server `docs/discovery-api.md`, "Show page with every season (clients)".
 
 ## Discovery lists
@@ -302,9 +309,11 @@ Statuses: **Planned** → **In progress** → **Implemented** (unit tested, buil
     with a **See all** card. Other rows have none.
   - See all opens the list page: the title, overview and the backdrop film behind them, **Watch trailers** (plays the
     list's trailer queue), then the films in rows of 7 posters. Down and Up keep the column, into a shorter last row
-    too. Back from a film lands on that film.
-  - "No items" for an empty list, "This list isn't available any more" for a missing one, "Couldn't load this list"
-    for a failure, retried each time the page is shown.
+    too. Back from a film lands on that film, and Back from Watch trailers on the film whose trailer was playing
+    (not with the new player, which doesn't keep its place in the queue: nothing is selected then).
+  - "No items" for an empty list, "This list isn't available any more" with a focused **Back** button for a missing
+    one, "Couldn't load this list" with a focused **Retry** button for a failure (also retried each time the page is
+    shown). A Retry that fails again says so in a toast.
   - A film opened from a list plays that list's trailers on from it (Watch trailer sends `listId`). Trailers show the
     film's name and "Trailer · 1995" in the player.
   - Discovery films and shows (not in the library) have no Watched or Favourite. One with no trailer says **Not in
@@ -319,7 +328,8 @@ Statuses: **Planned** → **In progress** → **Implemented** (unit tested, buil
 - **Checked:** on the `tv_api34` emulator against the local server on 2026-11-26, through a proxy serving discovery
   rows, list pages and virtual films (the local server has none), with real episodes standing in as trailers. A
   focus bug found there is fixed: a discovery film opened from Home had nothing focused. Branch
-  `feature/tv-discovery-lists`, not merged.
+  `feature/tv-discovery-lists`, not merged. Back from Watch trailers, Retry and Back (branch `fix/tv-fixups`) were
+  checked the same way on 2026-11-27 (old player only).
 - **API:** server `docs/discovery-api.md`, "Home rows", "Item actions (clients)", "List pages (clients)" and "User
   lists (Saved) (clients)".
 
