@@ -5,7 +5,9 @@ import android.view.KeyEvent;
 import android.view.MenuItem;
 import android.widget.PopupMenu;
 
+import androidx.annotation.Nullable;
 import androidx.fragment.app.FragmentActivity;
+import androidx.leanback.widget.ObjectAdapter;
 import androidx.lifecycle.LifecycleOwner;
 
 import org.jellyfin.androidtv.R;
@@ -16,6 +18,7 @@ import org.jellyfin.androidtv.ui.itemdetail.VirtualSeriesKt;
 import org.jellyfin.androidtv.ui.itemhandling.AudioQueueBaseRowItem;
 import org.jellyfin.androidtv.ui.itemhandling.BaseRowItem;
 import org.jellyfin.androidtv.ui.itemhandling.BaseRowType;
+import org.jellyfin.androidtv.ui.itemhandling.CardClickKt;
 import org.jellyfin.androidtv.ui.navigation.Destinations;
 import org.jellyfin.androidtv.ui.navigation.NavigationRepository;
 import org.jellyfin.androidtv.ui.playback.MediaManager;
@@ -49,6 +52,8 @@ public class KeyProcessor {
     public static final int MENU_INSTANT_MIX = 11;
     public static final int MENU_CLEAR_QUEUE = 12;
     public static final int MENU_TOGGLE_SHUFFLE = 13;
+    // Personal fork: opens the item's page, for cards whose click plays
+    public static final int MENU_OPEN = 14;
 
     private final Lazy<MediaManager> mediaManager = KoinJavaComponent.<MediaManager>inject(MediaManager.class);
     private final Lazy<NavigationRepository> navigationRepository = KoinJavaComponent.<NavigationRepository>inject(NavigationRepository.class);
@@ -57,6 +62,14 @@ public class KeyProcessor {
     private final Lazy<PlaybackHelper> playbackHelper = KoinJavaComponent.<PlaybackHelper>inject(PlaybackHelper.class);
 
     public boolean handleKey(int key, BaseRowItem rowItem, FragmentActivity activity) {
+        return handleKey(key, rowItem, null, activity);
+    }
+
+    /**
+     * Personal fork: {@code rowAdapter} is the focused card's row, so the menu can offer Open first when the card's click
+     * plays (a wide episode or film card). Null when the screen has no such row.
+     */
+    public boolean handleKey(int key, BaseRowItem rowItem, @Nullable ObjectAdapter rowAdapter, FragmentActivity activity) {
         if (rowItem == null) return false;
 
         switch (key) {
@@ -157,7 +170,7 @@ public class KeyProcessor {
                             case AUDIO:
                             case TRAILER:
                                 // generate a standard item menu
-                                createItemMenu(rowItem, item.getUserData(), activity);
+                                createItemMenu(rowItem, item.getUserData(), activity, CardClickKt.rowCardClickPlays(rowItem, rowAdapter));
                                 break;
                         }
                         break;
@@ -180,6 +193,11 @@ public class KeyProcessor {
     }
 
     public PopupMenu createItemMenu(BaseRowItem rowItem, UserItemDataDto userData, FragmentActivity activity) {
+        return createItemMenu(rowItem, userData, activity, false);
+    }
+
+    /** Personal fork: {@code clickPlays} puts Open (the item's page) first, for a card whose click plays it. */
+    public PopupMenu createItemMenu(BaseRowItem rowItem, UserItemDataDto userData, FragmentActivity activity, boolean clickPlays) {
         BaseItemDto item = rowItem.getBaseItem();
         PopupMenu menu = new PopupMenu(activity, activity.getCurrentFocus(), Gravity.END);
         int order = 0;
@@ -207,6 +225,10 @@ public class KeyProcessor {
                 menu.getMenu().add(0, MENU_CLEAR_QUEUE, order++, R.string.lbl_clear_queue);
             }
         } else {
+            if (clickPlays) {
+                menu.getMenu().add(0, MENU_OPEN, order++, R.string.lbl_open);
+            }
+
             boolean isFolder = item.isFolder() != null && item.isFolder();
             if (BaseItemExtensionsKt.canPlay(item)) {
                 if (isFolder
@@ -290,6 +312,9 @@ public class KeyProcessor {
         @Override
         public boolean onMenuItemClick(MenuItem menuItem) {
             switch (menuItem.getItemId()) {
+                case MENU_OPEN:
+                    navigationRepository.getValue().navigate(Destinations.INSTANCE.itemDetails(item.getId()));
+                    return true;
                 case MENU_PLAY:
                     playbackHelper.getValue().retrieveAndPlay(item.getId(), false, activity);
                     return true;

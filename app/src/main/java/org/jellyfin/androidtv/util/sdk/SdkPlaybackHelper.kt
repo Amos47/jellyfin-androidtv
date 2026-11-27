@@ -11,6 +11,7 @@ import kotlinx.coroutines.withContext
 import org.jellyfin.androidtv.R
 import org.jellyfin.androidtv.data.repository.ItemRepository
 import org.jellyfin.androidtv.preference.UserPreferences
+import org.jellyfin.androidtv.ui.InteractionTrackerViewModel
 import org.jellyfin.androidtv.ui.playback.PlaybackControllerContainer
 import org.jellyfin.androidtv.ui.playback.PlaybackLauncher
 import org.jellyfin.androidtv.util.PlaybackHelper
@@ -37,10 +38,14 @@ class SdkPlaybackHelper(
 	private val userPreferences: UserPreferences,
 	private val playbackLauncher: PlaybackLauncher,
 	private val playbackControllerContainer: PlaybackControllerContainer,
+	private val interactionTracker: InteractionTrackerViewModel,
 ) : PlaybackHelper {
 	companion object {
 		const val ITEM_QUERY_LIMIT = 150
 	}
+
+	// Personal fork: card launches still loading their item (the helper is a single)
+	private val launchGate = LaunchGate<UUID>()
 
 	override fun getItemsToPlay(
 		context: Context,
@@ -259,6 +264,9 @@ class SdkPlaybackHelper(
 	}
 
 	override fun retrieveAndPlay(itemId: UUID, shuffle: Boolean, context: Context) {
+		// Personal fork: a second OK on a wide card (or Play key) while this launch loads is ignored, so only one player opens
+		if (!launchGate.tryStart(itemId)) return
+		// Cleared when the launch ends however it ends: played, failed, or cancelled before it ran
 		getScope(context).launch {
 			val resumeSubtractDuration =
 				userPreferences[UserPreferences.resumeSubtractDuration].toIntOrNull()?.seconds
@@ -274,15 +282,23 @@ class SdkPlaybackHelper(
 			val allowIntros = pos == Duration.ZERO && item.type == BaseItemKind.MOVIE
 			val items = getItems(item, allowIntros, shuffle)
 
-			playbackLauncher.launch(
-				context,
-				items,
-				pos.inWholeMilliseconds.toInt(),
-				playbackControllerContainer.playbackController?.hasFragment() == true,
-				0,
-				shuffle,
-			)
-		}
+			launchRetrieved(context, item, items, pos.inWholeMilliseconds.toInt(), shuffle)
+		}.invokeOnCompletion { launchGate.finish(itemId) }
+	}
+
+	/** Plays [items], retrieved for [item], from [position] (milliseconds) in the first one. */
+	internal fun launchRetrieved(context: Context, item: BaseItemDto, items: List<BaseItemDto>, position: Int, shuffle: Boolean) {
+		// Personal fork: start a still-watching session, as the details page's Play and Resume do, so a card click or the
+		// Play key that starts an episode queue doesn't carry earlier counts into "Are you still watching?"
+		interactionTracker.notifyStartSession(item, items)
+		playbackLauncher.launch(
+			context,
+			items,
+			position,
+			playbackControllerContainer.playbackController?.hasFragment() == true,
+			0,
+			shuffle,
+		)
 	}
 
 	override fun retrieveAndPlay(itemIds: List<UUID>, shuffle: Boolean, position: Long?, index: Int?, context: Context) {

@@ -73,6 +73,7 @@
 	<string name="episode_coming_soon">Coming soon</string>
 	<string name="episode_airs">Airs %1$s</string>
 	<string name="episode_not_aired">Not aired yet</string>
+	<string name="episode_last_played">Last played %1$s</string>
 	<string name="episode_get_series">Get the whole series</string>
 	<string name="episode_get_cancel">Cancel</string>
 	<string name="episode_downloading_note">Downloading to your server</string>

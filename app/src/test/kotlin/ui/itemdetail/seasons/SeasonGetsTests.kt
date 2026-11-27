@@ -18,6 +18,7 @@ import org.jellyfin.androidtv.data.showseasons.EpisodeInfo
 import org.jellyfin.androidtv.data.showseasons.SeasonInfo
 import org.jellyfin.androidtv.data.showseasons.ShowSeasons
 import org.jellyfin.androidtv.data.showseasons.ShowSeasonsApi
+import org.jellyfin.androidtv.ui.home.HomeRebuildSignal
 import org.jellyfin.sdk.model.api.BaseItemKind
 import java.io.IOException
 import java.util.Locale
@@ -116,6 +117,7 @@ class SeasonGetsTests : FunSpec({
 		val scope = CoroutineScope(Dispatchers.Unconfined)
 		var reloads = 0
 		var actionRefreshes = 0
+		val homeRebuild = HomeRebuildSignal()
 		val events = mutableListOf<String>()
 		val gets = SeasonGets(
 			seriesId = seriesId,
@@ -133,6 +135,7 @@ class SeasonGetsTests : FunSpec({
 				actionRefreshes++
 				events += "actions"
 			},
+			onGot = homeRebuild::request,
 			io = EmptyCoroutineContext,
 		)
 	}
@@ -176,6 +179,23 @@ class SeasonGetsTests : FunSpec({
 
 		h.transport.calls.shouldBeEmpty()
 		h.reloads shouldBe 0
+	}
+
+	test("a Get that went through asks Home to rebuild; 409 and failures do not") {
+		val ok = harness()
+		ok.gets.onStatusClicked(statusItem(missing))
+		ok.homeRebuild.take() shouldBe true
+		ok.scope.cancel()
+
+		val already = harness(respond = { _, _ -> HomeRowsHttpResult(409, "") })
+		already.gets.onStatusClicked(statusItem(missing))
+		already.homeRebuild.take() shouldBe false
+		already.scope.cancel()
+
+		val failed = harness(respond = { _, _ -> HomeRowsHttpResult(500, "") })
+		failed.gets.onStatusClicked(statusItem(missing))
+		failed.homeRebuild.take() shouldBe false
+		failed.scope.cancel()
 	}
 
 	test("409 reloads without a toast") {

@@ -1,5 +1,7 @@
 package org.jellyfin.androidtv.ui.browsing;
 
+import androidx.annotation.NonNull;
+
 import org.jellyfin.androidtv.constant.ChangeTriggerType;
 import org.jellyfin.androidtv.constant.QueryType;
 import org.jellyfin.androidtv.data.querying.GetSeriesTimersRequest;
@@ -158,6 +160,17 @@ public class BrowseRowDef {
     }
 
     public boolean isStaticHeight() { return staticHeight; }
+
+    // Personal fork: the row's episode cards show "Last played <date>" (the season page's episodes)
+    private boolean showLastPlayed = false;
+
+    public boolean getShowLastPlayed() { return showLastPlayed; }
+
+    @NonNull
+    public BrowseRowDef setShowLastPlayed(boolean showLastPlayed) {
+        this.showLastPlayed = showLastPlayed;
+        return this;
+    }
 
     public String getHeaderText() {
         return headerText;

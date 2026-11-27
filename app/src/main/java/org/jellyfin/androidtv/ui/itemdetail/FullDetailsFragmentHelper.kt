@@ -30,6 +30,7 @@ import org.jellyfin.androidtv.data.repository.ItemRepository
 import org.jellyfin.androidtv.data.showseasons.ShowSeasonsApi
 import org.jellyfin.androidtv.preference.UserPreferences
 import org.jellyfin.androidtv.ui.TextUnderButton
+import org.jellyfin.androidtv.ui.home.HomeRebuildSignal
 import org.jellyfin.androidtv.ui.itemdetail.seasons.SeasonGetsDialogs
 import org.jellyfin.androidtv.ui.itemdetail.seasons.UiText
 import org.jellyfin.androidtv.ui.itemdetail.seasons.getSeriesQuestion
@@ -603,6 +604,7 @@ private fun FullDetailsFragment.confirmGetSeries(item: BaseItemDto, onConfirm: (
 
 private fun FullDetailsFragment.postAction(item: BaseItemDto, button: TextUnderButton) {
 	val itemActionsApi by inject<ItemActionsApi>()
+	val homeRebuild by inject<HomeRebuildSignal>()
 	val action = button.tag as ItemAction
 	if (!isPressable(action) || !actionPressGate.tryStart()) return
 
@@ -615,6 +617,8 @@ private fun FullDetailsFragment.postAction(item: BaseItemDto, button: TextUnderB
 		} finally {
 			actionPressGate.finish()
 		}
+		// Personal fork: a Save or Download changed what Home shows, even when this page has gone since
+		homeRebuild.requestIfPosted(posted)
 		if (!isAdded) return@launch
 
 		if (posted == null) {

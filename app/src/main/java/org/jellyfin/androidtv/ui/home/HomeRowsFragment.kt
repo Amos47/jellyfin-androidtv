@@ -1,6 +1,7 @@
 package org.jellyfin.androidtv.ui.home
 
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.KeyEvent
 import android.view.View
 import androidx.leanback.app.RowsSupportFragment
@@ -41,12 +42,16 @@ import org.jellyfin.androidtv.ui.GridButton
 import org.jellyfin.androidtv.ui.browsing.CompositeClickedListener
 import org.jellyfin.androidtv.ui.browsing.CompositeSelectedListener
 import org.jellyfin.androidtv.ui.itemhandling.BaseRowItem
+import org.jellyfin.androidtv.ui.itemhandling.HomeRowItemAdapter
 import org.jellyfin.androidtv.ui.itemhandling.ItemLauncher
 import org.jellyfin.androidtv.ui.itemhandling.ItemRowAdapter
 import org.jellyfin.androidtv.ui.itemhandling.refreshItem
 import org.jellyfin.androidtv.ui.navigation.Destinations
 import org.jellyfin.androidtv.ui.home.serverrows.HomeFragmentServerRow
+import org.jellyfin.androidtv.ui.home.serverrows.LoadedServerRow
+import org.jellyfin.androidtv.ui.home.serverrows.ServerRowResult
 import org.jellyfin.androidtv.ui.home.serverrows.buildServerRows
+import org.jellyfin.androidtv.ui.home.serverrows.loadServerRows
 import org.jellyfin.androidtv.ui.navigation.NavigationRepository
 import org.jellyfin.androidtv.ui.playback.AudioEventListener
 import org.jellyfin.androidtv.ui.playback.MediaManager
@@ -61,6 +66,7 @@ import org.jellyfin.sdk.model.api.LibraryChangedMessage
 import org.jellyfin.sdk.model.api.UserDataChangedMessage
 import org.koin.android.ext.android.inject
 import timber.log.Timber
+import java.util.UUID
 import kotlin.time.Duration.Companion.seconds
 
 class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyListener {
@@ -79,6 +85,7 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 	private val itemLauncher by inject<ItemLauncher>()
 	private val keyProcessor by inject<KeyProcessor>()
 	private val homeRowsApi by inject<HomeRowsApi>()
+	private val homeRebuild by inject<HomeRebuildSignal>()
 
 	private val helper by lazy { HomeFragmentHelper(requireContext(), userRepository, userPreferences) }
 
@@ -86,6 +93,11 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 	private var currentItem: BaseRowItem? = null
 	private var currentRow: ListRow? = null
 	private var justLoaded = true
+	// Personal fork: when Home was last in front, for shouldReloadHome
+	private var lastShownAt: Long? = null
+	// Personal fork: the server rows Home shows, by id and as rows, for refreshServerRows; null on a stock Home
+	private var serverRowIds: List<UUID>? = null
+	private var serverListRows: List<Row> = emptyList()
 
 	// Special rows
 	private val notificationsRow by lazy { NotificationsHomeFragmentRow(lifecycleScope, notificationsRepository) }
@@ -140,7 +152,10 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 				// Add rows in order
 				notificationsRow.addToRowsAdapter(requireContext(), cardPresenter, adapter as MutableObjectAdapter<Row>)
 				nowPlaying.addToRowsAdapter(requireContext(), cardPresenter, adapter as MutableObjectAdapter<Row>)
+				val firstServerRow = adapter.size()
 				for (row in rows) row.addToRowsAdapter(requireContext(), cardPresenter, adapter as MutableObjectAdapter<Row>)
+				// Personal fork: remember the server rows, so a reload can tell when they changed
+				if (serverRows != null) trackServerRows(serverRows.map { it.row.id }, firstServerRow)
 
 				// Wire up Live TV sibling rows so the On Now row removes the buttons row when empty
 				@Suppress("UNCHECKED_CAST")
@@ -192,7 +207,8 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 
 	override fun onKey(v: View?, keyCode: Int, event: KeyEvent?): Boolean {
 		if (event?.action != KeyEvent.ACTION_UP) return false
-		return keyProcessor.handleKey(keyCode, currentItem, activity)
+		// Personal fork: the focused row, so a wide episode or film card's menu offers Open
+		return keyProcessor.handleKey(keyCode, currentItem, currentRow?.adapter, activity)
 	}
 
 	override fun onResume() {
@@ -205,10 +221,15 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 			dataRefreshService.lastDeletedItemId = null
 		}
 
+		// Personal fork: always takes the rebuild flag, so a freshly built Home clears one it already shows
+		val reloadServerRows = homeResumeReloads(justLoaded, lastShownAt, SystemClock.elapsedRealtime(), homeRebuild)
+
 		if (!justLoaded) {
 			//Re-retrieve anything that needs it but delay slightly so we don't take away gui landing
 			refreshCurrentItem()
 			refreshRows()
+			// Personal fork: after a Save, Download or Get, or time away, the server's rows load again in place
+			if (reloadServerRows) refreshServerRows()
 		} else {
 			justLoaded = false
 		}
@@ -216,6 +237,12 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 		// Update audio queue
 		Timber.i("Updating audio queue in HomeFragment (onResume)")
 		nowPlaying.update(requireContext(), adapter as MutableObjectAdapter<Row>)
+	}
+
+	override fun onPause() {
+		super.onPause()
+
+		lastShownAt = SystemClock.elapsedRealtime()
 	}
 
 	override fun onQueueStatusChanged(hasQueue: Boolean) {
@@ -236,6 +263,95 @@ class HomeRowsFragment : RowsSupportFragment(), AudioEventListener, View.OnKeyLi
 			}
 		}
 	}
+
+	/** Personal fork: the server rows added from [first] on, as [ids]. */
+	private fun trackServerRows(ids: List<UUID>, first: Int) {
+		serverRowIds = ids
+		serverListRows = (first until adapter.size()).mapNotNull { adapter[it] as? Row }
+	}
+
+	/**
+	 * Personal fork: loads the HomeRows layout and rows again. The same rows get their new items in place, keeping
+	 * focus. When rows appeared, went or moved (a Save fills the Saved row, hidden while empty), the rows are brought up
+	 * to date in place too. Rows a stock refresh took off count as gone, so they come back; a row that failed or timed
+	 * out stays as it is where it's shown, and stays absent where it isn't.
+	 */
+	private fun refreshServerRows() {
+		val shown = serverRowIds ?: return
+		lifecycleScope.launch {
+			val results = withContext(Dispatchers.IO) { loadServerRows(homeRowsApi) } ?: return@launch
+			// Another reload got there first
+			if (serverRowIds !== shown || view == null) return@launch
+
+			@Suppress("UNCHECKED_CAST")
+			val rowsAdapter = adapter as MutableObjectAdapter<Row>
+			val present = presentServerRows(shown, serverListRows) { rowsAdapter.indexOfRow(it) >= 0 }
+			val presentIds = present.map { it.first }
+			val target = serverRowsAfterReload(presentIds, results)
+			val loaded = results.filterIsInstance<ServerRowResult.Loaded>().associate { it.id to it.row }
+
+			if (!serverRowsChanged(presentIds, target)) {
+				for ((id, row) in present) {
+					val rowAdapter = (row as? ListRow)?.adapter as? HomeRowItemAdapter ?: continue
+					loaded[id]?.let { rowAdapter.setInitialItems(it.items.items) }
+				}
+				serverRowIds = presentIds
+				serverListRows = present.map { it.second }
+			} else {
+				rebuildServerRows(present, target, loaded)
+			}
+		}
+	}
+
+	/**
+	 * Personal fork: brings the server rows from [present] to [target] in place. Rows still shown stay (with their new
+	 * items from [loaded]; a row that failed keeps its items), so the focused one keeps focus; rows gone are removed and
+	 * new ones go in at their place. When the focused row went, focus goes to the row now in its place.
+	 */
+	private fun rebuildServerRows(present: List<Pair<UUID, Row>>, target: List<UUID>, loaded: Map<UUID, LoadedServerRow>) {
+		@Suppress("UNCHECKED_CAST")
+		val rowsAdapter = adapter as MutableObjectAdapter<Row>
+		val presentIds = present.map { it.first }
+		val selectedServerRow = present.indexOfFirst { it.second === rowsAdapter[selectedPosition] }
+		val existing = present.toMap()
+
+		for ((id, row) in present) if (id !in target) rowsAdapter.remove(row)
+		// Server rows are the last rows: they start after the rows still on screen
+		val first = rowsAdapter.size() - present.count { (id, _) -> id in target }
+		val cardPresenter = CardPresenter()
+		val placed = mutableListOf<UUID>()
+		for (id in target) {
+			val position = first + placed.size
+			val row = existing[id]
+			if (row == null) {
+				// A new row is added at the end, then moved to its place
+				val fresh = loaded[id] ?: continue
+				HomeFragmentServerRow(fresh).addToRowsAdapter(requireContext(), cardPresenter, rowsAdapter)
+				val added = rowsAdapter[rowsAdapter.size() - 1] ?: continue
+				if (rowsAdapter.size() - 1 != position) {
+					rowsAdapter.remove(added)
+					rowsAdapter.add(position, added)
+				}
+			} else {
+				if (rowsAdapter.indexOfRow(row) != position) {
+					rowsAdapter.remove(row)
+					rowsAdapter.add(position, row)
+				}
+				loaded[id]?.let { ((row as? ListRow)?.adapter as? HomeRowItemAdapter)?.setInitialItems(it.items.items) }
+			}
+			placed += id
+		}
+		trackServerRows(placed, first)
+
+		// The focused row was removed: focus goes to the row now in its place
+		if (selectedServerRow >= 0 && presentIds[selectedServerRow] !in placed) {
+			val focus = serverRowFocusAfterRebuild(presentIds, selectedServerRow, placed)
+			if (focus >= 0) setSelectedPosition(first + focus, false)
+		}
+	}
+
+	private fun MutableObjectAdapter<Row>.indexOfRow(row: Row?): Int =
+		if (row == null) -1 else (0 until size()).indexOfFirst { this[it] === row }
 
 	private fun refreshCurrentItem() {
 		val adapter = currentRow?.adapter as? ItemRowAdapter ?: return

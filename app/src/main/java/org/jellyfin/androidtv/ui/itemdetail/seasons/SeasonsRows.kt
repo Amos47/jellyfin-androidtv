@@ -26,6 +26,7 @@ import org.jellyfin.androidtv.data.repository.ItemRepository
 import org.jellyfin.androidtv.data.showseasons.ShowSeasons
 import org.jellyfin.androidtv.data.showseasons.ShowSeasonsApi
 import org.jellyfin.androidtv.ui.browsing.BrowsingUtils
+import org.jellyfin.androidtv.ui.home.HomeRebuildSignal
 import org.jellyfin.androidtv.ui.itemdetail.hasSeriesChildRows
 import org.jellyfin.androidtv.ui.itemhandling.BaseItemDtoBaseRowItem
 import org.jellyfin.androidtv.ui.itemhandling.ItemRowAdapter
@@ -140,6 +141,7 @@ class SeasonsRowsController<P>(
 	private val showSeasonsApi by fragment.inject<ShowSeasonsApi>()
 	private val api by fragment.inject<ApiClient>()
 	private val userRepository by fragment.inject<UserRepository>()
+	private val homeRebuild by fragment.inject<HomeRebuildSignal>()
 
 	private val selectedSeason = MutableStateFlow<Int?>(null)
 	// Where the selected season is in the Seasons row, which the row starts on when it binds
@@ -170,6 +172,7 @@ class SeasonsRowsController<P>(
 		show = { show },
 		reload = ::reload,
 		refreshActions = { if (fragment.isAdded) fragment.onSeasonsGot() },
+		onGot = { homeRebuild.request() },
 	)
 
 	// Polls only while the page is resumed; added now, so a page already resumed starts at once
@@ -327,7 +330,7 @@ class SeasonsRowsController<P>(
 	}
 
 	private fun adapterItem(item: EpisodesRowItem): Any = when (item) {
-		is LibraryEpisode -> rowItems.getOrPut(item.item.id) { BaseItemDtoBaseRowItem(item.item) }
+		is LibraryEpisode -> rowItems.getOrPut(item.item.id) { BaseItemDtoBaseRowItem(item.item).apply { showLastPlayed = true } }
 		else -> item
 	}
 

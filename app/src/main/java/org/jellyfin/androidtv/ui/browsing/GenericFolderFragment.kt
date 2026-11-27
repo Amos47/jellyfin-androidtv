@@ -61,7 +61,8 @@ class GenericFolderFragment : EnhancedBrowseFragment() {
 			else -> getString(R.string.lbl_by_name)
 		}
 
-		mRows.add(BrowseRowDef(header, byName, 100))
+		// Personal fork: a season's episodes show "Last played <date>", as on the show page's Episodes row
+		mRows.add(BrowseRowDef(header, byName, 100).setShowLastPlayed(mFolder.type == BaseItemKind.SEASON))
 
 		if (mFolder.type == BaseItemKind.SEASON) {
 			val specials = GetSpecialsRequest(mFolder.id)

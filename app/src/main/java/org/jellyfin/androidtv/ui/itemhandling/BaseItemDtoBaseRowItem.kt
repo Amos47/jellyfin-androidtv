@@ -1,6 +1,8 @@
 package org.jellyfin.androidtv.ui.itemhandling
 
 import android.content.Context
+import org.jellyfin.androidtv.ui.itemdetail.seasons.episodeSubText
+import org.jellyfin.androidtv.ui.itemdetail.seasons.getLastPlayedLine
 import org.jellyfin.androidtv.util.apiclient.JellyfinImage
 import org.jellyfin.androidtv.util.apiclient.albumPrimaryImage
 import org.jellyfin.androidtv.util.apiclient.getEpisodeLandscapeImages
@@ -57,6 +59,12 @@ open class BaseItemDtoBaseRowItem @JvmOverloads constructor(
 			else -> false
 		}
 
+	/**
+	 * Personal fork: a watched episode's subtitle starts with "Last played <date>". Set only for the show page's Episodes
+	 * row and the season page's episodes, as Sharkfin; other episode cards (Home, search, person rows) keep today's text.
+	 */
+	var showLastPlayed: Boolean = false
+
 	override val itemId get() = baseItem?.id
 
 	override val isFavorite get() = baseItem?.userData?.isFavorite == true
@@ -105,6 +113,10 @@ open class BaseItemDtoBaseRowItem @JvmOverloads constructor(
 
 		BaseItemKind.SEASON if showParentTitle && !baseItem.seriesName.isNullOrBlank() -> baseItem.name
 		BaseItemKind.SEASON -> baseItem.getSubName(context)
+
+		// Personal fork: a watched episode starts with "Last played <date>" (show page Episodes row, season page)
+		BaseItemKind.EPISODE if showLastPlayed ->
+			episodeSubText(baseItem.getSubName(context), baseItem.getLastPlayedLine(context))
 
 		else -> baseItem?.getSubName(context)
 	}

@@ -26,7 +26,7 @@ import java.util.UUID
  */
 class HomeRowItemAdapter(
 	context: Context,
-	private val rowId: UUID,
+	val rowId: UUID,
 	private val preferSeriesPoster: Boolean,
 	presenter: Presenter,
 	parent: MutableObjectAdapter<Row>,

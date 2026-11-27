@@ -207,7 +207,8 @@ public class BrowseGridFragment extends Fragment implements View.OnKeyListener {
     @Override
     public boolean onKey(View v, int keyCode, KeyEvent event) {
         if (event.getAction() != KeyEvent.ACTION_UP) return false;
-        return keyProcessor.getValue().handleKey(keyCode, mCurrentItem, mActivity);
+        // Personal fork: the grid's adapter, so a wide episode or film card's menu offers Open
+        return keyProcessor.getValue().handleKey(keyCode, mCurrentItem, mAdapter, mActivity);
     }
 
     @Override

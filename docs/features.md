@@ -22,6 +22,9 @@ Statuses: **Planned** → **In progress** → **Implemented** (unit tested, buil
 | [Series posters in Recently added](#series-posters-in-recently-added) | P1 | Verified |
 | [Show page with every season](#show-page-with-every-season) | P1 | Implemented, checked on the emulator; not installed |
 | [Discovery lists](#discovery-lists) | P1 | Implemented, checked on the emulator; not installed |
+| [Last played on episode cards](#last-played-on-episode-cards) | P1 | Implemented, checked on the emulator; not installed |
+| [Wide cards play](#wide-cards-play) | P1 | Implemented, checked on the emulator; not installed |
+| [Home refresh after Save and time away](#home-refresh-after-save-and-time-away) | P1 | Implemented, checked on the emulator; not installed |
 | [Skip intro (server setup)](#skip-intro-server-setup) | P1 | Plugin installed, intro analysis not yet run |
 | [CI/CD for the fork](#cicd-for-the-fork) | P1 | Planned |
 | [Artwork fallback on details screens](#artwork-fallback-on-details-screens) | P2 | Planned |
@@ -319,6 +322,58 @@ Statuses: **Planned** → **In progress** → **Implemented** (unit tested, buil
   `feature/tv-discovery-lists`, not merged.
 - **API:** server `docs/discovery-api.md`, "Home rows", "Item actions (clients)", "List pages (clients)" and "User
   lists (Saved) (clients)".
+
+## Last played on episode cards
+
+- **Problem:** Sharkfin and the web say when a watched episode was last played; the TV didn't.
+- **Behavior:** a played episode with a `LastPlayedDate` has "Last played 11/6/26 · <episode name>" as its card
+  subtitle, the date in the device's short format and zone. The date comes first so a long name can't push it out
+  of the one-line subtitle on an unfocused card. Every episode card drawn by `CardPresenter` gets it (the show
+  page's Episodes row, the season page, Next Up and Continue Watching on Home, search). Unplayed episodes, films,
+  seasons and shows are unchanged.
+- **Location:** `ui/itemdetail/seasons/LastPlayed.kt` (`lastPlayedText`, `episodeSubText`, `getLastPlayedLine`),
+  `BaseItemDtoBaseRowItem.getSubText` (`// Personal fork:`), string `episode_last_played`.
+- **Note:** the SDK's date serializer already turns the server's UTC time into the device's zone, so the date is
+  formatted as given (converting it again moved early-morning plays to the day before).
+- **Tests:** `LastPlayedTests`.
+- **Checked:** on the `tv_api34` emulator on 2026-11-26 (show page Episodes row, the stock season page, Home).
+
+## Wide cards play
+
+- **Problem:** on Sharkfin and the web a wide episode or film card plays when clicked; the TV always opened the page.
+- **Behavior:**
+  - A card plays on OK only when it is wide (a `CardPresenter` with the THUMB image type: Home server rows with the
+    Thumb shape, Thumbnail library grids), an Episode or Movie, playable, not virtual and not a placeholder. It
+    resumes from the saved spot (`retrieveAndPlay`, as the Play key does) and starts a still-watching session.
+  - Everything else opens its page as before, including portrait cards and rows that decide their own click.
+  - The menu key on such a card puts **Open** first (the item's page); other cards' menus are unchanged.
+- **Location:** `ui/itemhandling/CardClick.kt` (`cardClickPlays`, `rowCardClickPlays`), `ItemLauncher`,
+  `KeyProcessor` (`MENU_OPEN`), `SdkPlaybackHelper.launchRetrieved`, and the row fragments passing their adapter to
+  `handleKey` (`HomeRowsFragment`, `EnhancedBrowseFragment`, `BrowseGridFragment`).
+- **Tests:** `CardClickTests`, `SdkPlaybackHelperTests`.
+- **Checked:** on the `tv_api34` emulator on 2026-11-26: a Continue Watching card resumed at 1:54:49 and a Next Up
+  episode played from its start; Open went to the page; a portrait film card opened its page and its menu had no
+  Open (playback reports answered by a test proxy, watch history unchanged).
+
+## Home refresh after Save and time away
+
+- **Problem:** after a Save, Download or Get, Home kept showing the old rows until the app restarted. Sharkfin and
+  the web reload Home after such a change, and after time away.
+- **Behavior:**
+  - A successful Save, Download or Get on an item page (server item actions, and the show page's Get season / Get
+    series) sets an app-wide flag. Home reloads its server rows when it next shows. A failed action sets nothing.
+  - Home also reloads when it shows again after more than 60 s behind another page. Under 60 s it doesn't.
+  - The reload loads the layout again: rows that stay get their new items in place and keep focus; a row that now
+    has items (the Saved row after the first Save) goes in at its place, and a row that emptied goes. When the
+    focused row went, focus moves to the row now in its place.
+  - Leaving the app (Home button) tears down the session (stock), so coming back always builds Home fresh.
+  - Stock server: unchanged.
+- **Location:** `ui/home/HomeRefresh.kt` (`shouldReloadHome`, `HomeRebuildSignal`, `homeResumeReloads`,
+  `serverRowsChanged`, `serverRowFocusAfterRebuild`), `HomeRowsFragment` (`refreshServerRows`,
+  `rebuildServerRows`), `FullDetailsFragmentHelper.postAction`, `SeasonGets`.
+- **Tests:** `HomeRefreshTests`, `SeasonGetsTests`.
+- **Checked:** on the `tv_api34` emulator on 2026-11-26 through a test proxy that answered the Save itself: Back to
+  Home reloaded the rows, the Saved row appeared and focus stayed on the row; an Unsave removed the Saved row.
 
 ## Skip intro (server setup)
 

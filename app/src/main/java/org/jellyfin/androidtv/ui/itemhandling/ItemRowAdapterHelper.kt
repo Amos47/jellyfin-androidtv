@@ -63,6 +63,8 @@ fun <T : Any> ItemRowAdapter.setItems(
 		// Add loaded items
 		val mappedItems = items.mapIndexedNotNull { index, item ->
 			transform(item, itemsLoaded + index)
+				// Personal fork: a row that shows Last played (the season page) marks its cards
+				?.also { if (showLastPlayed && it is BaseItemDtoBaseRowItem) it.showLastPlayed = true }
 		}
 		mappedItems.forEach { add(it) }
 
@@ -743,7 +745,7 @@ fun ItemRowAdapter.refreshItem(
 						staticHeight = currentBaseRowItem.staticHeight,
 						selectAction = currentBaseRowItem.selectAction,
 						preferSeriesPoster = currentBaseRowItem.preferSeriesPoster
-					)
+					).apply { showLastPlayed = currentBaseRowItem.showLastPlayed } // Personal fork
 				)
 			},
 			onFailure = { err ->
