@@ -1,5 +1,6 @@
 package org.jellyfin.androidtv.ui.home
 
+import org.jellyfin.androidtv.ui.home.serverrows.ServerRowResult
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -56,3 +57,19 @@ fun serverRowFocusAfterRebuild(shown: List<UUID>, selected: Int, fresh: List<UUI
 	val same = fresh.indexOf(shown[selected])
 	return if (same >= 0) same else minOf(selected, fresh.lastIndex)
 }
+
+/**
+ * The tracked server rows ([ids] with their [rows]) that are still on Home. A stock refresh (websocket, or Back from
+ * playback) takes a row off when it comes back empty, while Home still tracks it; a reload then counts it as gone, so it
+ * comes back when the server lists it again.
+ */
+fun <R> presentServerRows(ids: List<UUID>, rows: List<R>, isPresent: (R) -> Boolean): List<Pair<UUID, R>> =
+	ids.zip(rows).filter { (_, row) -> isPresent(row) }
+
+/**
+ * The server rows Home shows after a reload, in layout order, from the rows [present] and the reload's [results]: every
+ * loaded row, and a row that failed or timed out only where it is shown now (it stays as it is, in its place). So a
+ * failed reload never takes rows off, and never blanks Home.
+ */
+fun serverRowsAfterReload(present: List<UUID>, results: List<ServerRowResult>): List<UUID> =
+	results.filter { it is ServerRowResult.Loaded || it.id in present }.map { it.id }

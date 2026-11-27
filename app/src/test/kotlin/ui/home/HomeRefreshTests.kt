@@ -2,7 +2,24 @@ package org.jellyfin.androidtv.ui.home
 
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
+import org.jellyfin.androidtv.data.homerows.HomeRowInstance
+import org.jellyfin.androidtv.data.homerows.HomeRowItems
+import org.jellyfin.androidtv.data.homerows.HomeRowPresentation
+import org.jellyfin.androidtv.ui.home.serverrows.LoadedServerRow
+import org.jellyfin.androidtv.ui.home.serverrows.ServerRowResult
+import org.jellyfin.androidtv.ui.home.serverrows.ServerRowStyle
+import org.jellyfin.sdk.model.api.BaseItemDto
+import org.jellyfin.sdk.model.api.BaseItemKind
 import java.util.UUID
+
+private fun loaded(id: UUID) = ServerRowResult.Loaded(
+	LoadedServerRow(
+		HomeRowInstance(id, "genre", null),
+		HomeRowItems(id, null, listOf(BaseItemDto(id = UUID.randomUUID(), type = BaseItemKind.EPISODE)), presentation = HomeRowPresentation("Thumb", "Thumb")),
+		"Row",
+		ServerRowStyle.THUMB,
+	)
+)
 
 class HomeRefreshTests : FunSpec({
 	test("a needed rebuild reloads at once") {
@@ -82,5 +99,45 @@ class HomeRefreshTests : FunSpec({
 	test("after a rebuild with no rows, or with focus outside the server rows, nothing is picked") {
 		serverRowFocusAfterRebuild(listOf(continueWatching), 0, emptyList()) shouldBe -1
 		serverRowFocusAfterRebuild(listOf(continueWatching), -1, listOf(continueWatching)) shouldBe -1
+	}
+
+	// Fix 1: a stock refresh can take a row off Home while Home still tracks it
+	test("rows a stock refresh took off Home are not counted as shown") {
+		val onScreen = setOf("cw", "comedy")
+		presentServerRows(listOf(continueWatching, saved, comedy), listOf("cw", "saved", "comedy")) { it in onScreen } shouldBe
+			listOf(continueWatching to "cw", comedy to "comedy")
+	}
+
+	test("a row a stock refresh took off comes back on a reload that lists it again") {
+		val present = presentServerRows(listOf(continueWatching, saved), listOf("cw", "saved")) { it == "cw" }.map { it.first }
+		val target = serverRowsAfterReload(present, listOf(loaded(continueWatching), loaded(saved)))
+		serverRowsChanged(present, target) shouldBe true
+		target shouldBe listOf(continueWatching, saved)
+	}
+
+	// Fix 2: a row that failed or timed out is not a row that went
+	test("a shown row that failed on a reload stays, in its place") {
+		val target = serverRowsAfterReload(
+			listOf(continueWatching, saved, comedy),
+			listOf(loaded(continueWatching), ServerRowResult.Failed(saved), loaded(comedy)),
+		)
+		target shouldBe listOf(continueWatching, saved, comedy)
+		serverRowsChanged(listOf(continueWatching, saved, comedy), target) shouldBe false
+	}
+
+	test("a row not shown that failed on a reload stays absent") {
+		serverRowsAfterReload(listOf(continueWatching, comedy), listOf(loaded(continueWatching), ServerRowResult.Failed(saved), loaded(comedy))) shouldBe
+			listOf(continueWatching, comedy)
+	}
+
+	test("every row failing keeps the rows shown, so Home never goes blank") {
+		val shown = listOf(continueWatching, comedy)
+		val target = serverRowsAfterReload(shown, listOf(ServerRowResult.Failed(continueWatching), ServerRowResult.Failed(comedy)))
+		target shouldBe shown
+		serverRowsChanged(shown, target) shouldBe false
+	}
+
+	test("a row hidden on a reload (left out of the results) goes, and a new one comes in at its place") {
+		serverRowsAfterReload(listOf(continueWatching, comedy), listOf(loaded(saved), loaded(comedy))) shouldBe listOf(saved, comedy)
 	}
 })

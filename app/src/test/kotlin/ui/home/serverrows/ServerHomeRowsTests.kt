@@ -145,6 +145,41 @@ class ServerHomeRowsTests : FunSpec({
 		rows.map { it.row.id } shouldBe listOf(ids[1])
 	}
 
+	test("loadServerRows tells rows that failed or timed out apart from rows that are hidden") {
+		val ids = List(5) { UUID.randomUUID() }
+		val transport = object : HomeRowsTransport {
+			override suspend fun send(method: String, path: String, query: Map<String, String>, body: String?): HomeRowsHttpResult =
+				when (path) {
+					"HomeRows/Configuration" -> HomeRowsHttpResult(200, configurationJson(*ids.map { it to true }.toTypedArray()))
+					"HomeRows/${ids[1]}/Items" -> HomeRowsHttpResult(500, "")
+					"HomeRows/${ids[2]}/Items" -> {
+						delay(1000)
+						HomeRowsHttpResult(200, itemsJson(ids[2].toString()))
+					}
+					// Empty: hidden
+					"HomeRows/${ids[3]}/Items" -> HomeRowsHttpResult(200,
+						"""{"RowId":"${ids[3]}","Items":[],"Presentation":{"CardShape":"Thumb","PreferredImageType":"Thumb"}}""")
+					else -> HomeRowsHttpResult(200, itemsJson(path.split('/')[1]))
+				}
+		}
+
+		val results = loadServerRows(HomeRowsApi(transport) { "s" }, timeout = 100.milliseconds)!!
+
+		results.map { it.id } shouldBe listOf(ids[0], ids[1], ids[2], ids[4])
+		results.map { it is ServerRowResult.Failed } shouldBe listOf(false, true, true, false)
+	}
+
+	test("loadServerRows leaves out a row whose items carry an error, as hidden") {
+		val id = UUID.randomUUID()
+		val transport = FakeHomeRowsTransport { _, path ->
+			if (path == "HomeRows/Configuration") HomeRowsHttpResult(200, configurationJson(id to true))
+			else HomeRowsHttpResult(200,
+				"""{"RowId":"$id","Items":[],"Error":"needs-configuration","Presentation":{"CardShape":"Thumb","PreferredImageType":"Thumb"}}""")
+		}
+
+		loadServerRows(HomeRowsApi(transport) { "s" }) shouldBe emptyList()
+	}
+
 	test("buildServerRows skips disabled rows without requesting items") {
 		val enabled = UUID.randomUUID()
 		val disabled = UUID.randomUUID()

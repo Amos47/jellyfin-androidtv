@@ -13,6 +13,7 @@ import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.PlayAccess
 import timber.log.Timber
+import java.util.UUID
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
@@ -65,11 +66,25 @@ fun serverRowEntries(items: List<BaseItemDto>, seeAll: GridButton?): List<Any> =
 	if (seeAll == null || items.isEmpty()) items else items + seeAll
 
 /**
- * Loads the server layout and every shown row's first page, in parallel. Returns null on a stock server, or when the
- * layout can't be loaded, so the caller falls back to the stock sections. A row that fails or takes longer than
- * [timeout] is left out.
+ * Personal fork: one row's outcome on a load. [Failed] is a row whose items request failed or took too long, so it isn't
+ * known to be hidden; a reload keeps it as it is. Hidden rows (disabled, unavailable, empty, with an error) give none.
  */
-suspend fun buildServerRows(api: HomeRowsApi, timeout: Duration = 10.seconds): List<LoadedServerRow>? {
+sealed interface ServerRowResult {
+	val id: UUID
+
+	data class Loaded(val row: LoadedServerRow) : ServerRowResult {
+		override val id: UUID get() = row.row.id
+	}
+
+	data class Failed(override val id: UUID) : ServerRowResult
+}
+
+/**
+ * Loads the server layout and every shown row's first page, in parallel, in layout order. Returns null on a stock
+ * server, or when the layout can't be loaded, so the caller falls back to the stock sections. A row that fails or takes
+ * longer than [timeout] is [ServerRowResult.Failed]; a hidden row is left out.
+ */
+suspend fun loadServerRows(api: HomeRowsApi, timeout: Duration = 10.seconds): List<ServerRowResult>? {
 	if (!api.isSupported()) return null
 
 	val configuration = runCatching { api.getConfiguration(expand = true) }
@@ -86,14 +101,23 @@ suspend fun buildServerRows(api: HomeRowsApi, timeout: Duration = 10.seconds): L
 							.onFailure { Timber.w(it, "Could not load home row ${row.id}") }
 							.getOrNull()
 					}
-					if (items == null || !isRowShown(row, items)) null
-					else LoadedServerRow(row, items, serverRowTitle(row, items), serverRowStyle(items.presentation, items.items))
+					when {
+						items == null -> ServerRowResult.Failed(row.id)
+						!isRowShown(row, items) -> null
+						else -> ServerRowResult.Loaded(
+							LoadedServerRow(row, items, serverRowTitle(row, items), serverRowStyle(items.presentation, items.items))
+						)
+					}
 				}
 			}
 			.awaitAll()
 			.filterNotNull()
 	}
 }
+
+/** The rows [loadServerRows] loaded, for a first build: a row that failed or timed out is left out. */
+suspend fun buildServerRows(api: HomeRowsApi, timeout: Duration = 10.seconds): List<LoadedServerRow>? =
+	loadServerRows(api, timeout)?.mapNotNull { (it as? ServerRowResult.Loaded)?.row }
 
 /**
  * The row published to the TV launcher: the first shown row that isn't a library row (personal fork). A row where
