@@ -127,6 +127,17 @@ public class ItemRowAdapter extends MutableObjectAdapter<Object> {
         return staticHeight;
     }
 
+    // Personal fork: the row's episode cards show "Last played <date>" (the season page's episodes)
+    private boolean showLastPlayed = false;
+
+    public boolean getShowLastPlayed() {
+        return showLastPlayed;
+    }
+
+    public void setShowLastPlayed(boolean showLastPlayed) {
+        this.showLastPlayed = showLastPlayed;
+    }
+
     public QueryType getQueryType() {
         return queryType;
     }

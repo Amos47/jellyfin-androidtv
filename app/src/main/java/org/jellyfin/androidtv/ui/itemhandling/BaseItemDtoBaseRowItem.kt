@@ -59,6 +59,12 @@ open class BaseItemDtoBaseRowItem @JvmOverloads constructor(
 			else -> false
 		}
 
+	/**
+	 * Personal fork: a watched episode's subtitle starts with "Last played <date>". Set only for the show page's Episodes
+	 * row and the season page's episodes, as Sharkfin; other episode cards (Home, search, person rows) keep today's text.
+	 */
+	var showLastPlayed: Boolean = false
+
 	override val itemId get() = baseItem?.id
 
 	override val isFavorite get() = baseItem?.userData?.isFavorite == true
@@ -109,7 +115,8 @@ open class BaseItemDtoBaseRowItem @JvmOverloads constructor(
 		BaseItemKind.SEASON -> baseItem.getSubName(context)
 
 		// Personal fork: a watched episode starts with "Last played <date>" (show page Episodes row, season page)
-		BaseItemKind.EPISODE -> episodeSubText(baseItem.getSubName(context), baseItem.getLastPlayedLine(context))
+		BaseItemKind.EPISODE if showLastPlayed ->
+			episodeSubText(baseItem.getSubName(context), baseItem.getLastPlayedLine(context))
 
 		else -> baseItem?.getSubName(context)
 	}

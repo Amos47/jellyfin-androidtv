@@ -273,6 +273,8 @@ public class EnhancedBrowseFragment extends Fragment implements RowLoader, View.
             }
 
             rowAdapter.setReRetrieveTriggers(def.getChangeTriggers());
+            // Personal fork: Last played on the season page's episodes
+            rowAdapter.setShowLastPlayed(def.getShowLastPlayed());
 
             ListRow row = new ListRow(header, rowAdapter);
             mRowsAdapter.add(row);

@@ -26,6 +26,7 @@ import org.jellyfin.androidtv.data.repository.ItemRepository
 import org.jellyfin.androidtv.data.showseasons.ShowSeasons
 import org.jellyfin.androidtv.data.showseasons.ShowSeasonsApi
 import org.jellyfin.androidtv.ui.browsing.BrowsingUtils
+import org.jellyfin.androidtv.ui.home.HomeRebuildSignal
 import org.jellyfin.androidtv.ui.itemdetail.hasSeriesChildRows
 import org.jellyfin.androidtv.ui.itemhandling.BaseItemDtoBaseRowItem
 import org.jellyfin.androidtv.ui.itemhandling.ItemRowAdapter
@@ -36,7 +37,6 @@ import org.jellyfin.sdk.api.client.ApiClient
 import org.jellyfin.sdk.api.client.extensions.itemsApi
 import org.jellyfin.sdk.api.client.extensions.tvShowsApi
 import org.jellyfin.sdk.model.api.BaseItemDto
-import org.jellyfin.androidtv.ui.home.HomeRebuildSignal
 import org.koin.android.ext.android.inject
 import timber.log.Timber
 import java.util.UUID
@@ -330,7 +330,7 @@ class SeasonsRowsController<P>(
 	}
 
 	private fun adapterItem(item: EpisodesRowItem): Any = when (item) {
-		is LibraryEpisode -> rowItems.getOrPut(item.item.id) { BaseItemDtoBaseRowItem(item.item) }
+		is LibraryEpisode -> rowItems.getOrPut(item.item.id) { BaseItemDtoBaseRowItem(item.item).apply { showLastPlayed = true } }
 		else -> item
 	}
 
