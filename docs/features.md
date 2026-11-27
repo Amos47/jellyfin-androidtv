@@ -20,6 +20,7 @@ Statuses: **Planned** → **In progress** → **Implemented** (unit tested, buil
 | [Server settings saved reliably](#server-settings-saved-reliably) | P0 | Verified (layout now stored on the server) |
 | [Per-user home section overrides](#per-user-home-section-overrides) | P0 | Implemented, not installed yet |
 | [Series posters in Recently added](#series-posters-in-recently-added) | P1 | Verified |
+| [Show page with every season](#show-page-with-every-season) | P1 | Implemented, checked on the emulator; not installed |
 | [Skip intro (server setup)](#skip-intro-server-setup) | P1 | Plugin installed, intro analysis not yet run |
 | [CI/CD for the fork](#cicd-for-the-fork) | P1 | Planned |
 | [Artwork fallback on details screens](#artwork-fallback-on-details-screens) | P2 | Planned |
@@ -261,6 +262,32 @@ Statuses: **Planned** → **In progress** → **Implemented** (unit tested, buil
   only when the row contains episodes or seasons.
 - **Location:** `ItemRowAdapterHelper.retrieveLatestMedia`, and `CustomHomeRows.kt` (`replaceWithSeries`).
 - **Tests:** `CustomHomeRowsTests` (`replaceWithSeries`).
+
+## Show page with every season
+
+- **Problem:** a show's page only listed the seasons in the library. The iPhone (Sharkfin) and web show every season,
+  on the server or not, with its state, and let you get what's missing to the server.
+- **Behavior** (the owner's choice, 2026-11-26: "like the phone"):
+  - A **Seasons** row (every season, with "On server", "Requested", "x of y") and an **Episodes** row for the selected
+    season replace the stock Seasons row. Focusing a season swaps the Episodes row in place; focus enters the Seasons
+    row on the selected season (the lowest one with episodes on the server).
+  - The Episodes row starts with a status card ("Not on your server · 23 episodes" with "Get season 3", "Downloading ·
+    0 of 14 on the server"), then library episodes as today's cards (they open and play as before), then the missing
+    ones dimmed.
+  - A status card with a Get label gets the season at once. A dimmed episode offers Get season N / Get the whole
+    series / Cancel; a coming one says "Downloading to your server". Get series always confirms first, from the rows
+    and from the server's Get series button (which often sits under Other options).
+  - While a season is requested or downloading, the rows reload every 30 s while the page is in front; focus stays
+    on its card through a reload. Leaving the page or nothing left on its way stops it.
+  - "Get" fetches to the server through Sonarr; nothing is saved to the TV. States come from the server.
+  - Stock server, or FullSeasons failing on the first load: today's Seasons row.
+- **Location:** `ui/itemdetail/seasons/` (`SeasonDisplay`, `SeasonsRowModel`, `SeasonsRows`, `SeasonGets`, the card
+  presenters), `data/showseasons/ShowSeasonsApi.kt`, and `FullDetailsFragment` / `FullDetailsFragmentHelper` (marked
+  `// Personal fork:`).
+- **Tests:** `SeasonDisplayTests`, `SeasonsRowModelTests`, `SeasonGetsTests`, `ShowSeasonsApiTests`.
+- **Checked:** on the `tv_api34` emulator against the local server on 2026-11-26, with a proxy making seasons gettable
+  and answering every Get itself (the local server has no Sonarr). Branch `feature/tv-show-seasons`, not merged.
+- **API:** server `docs/discovery-api.md`, "Show page with every season (clients)".
 
 ## Skip intro (server setup)
 

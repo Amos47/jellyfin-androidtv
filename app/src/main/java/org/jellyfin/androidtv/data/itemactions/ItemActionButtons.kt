@@ -2,12 +2,14 @@ package org.jellyfin.androidtv.data.itemactions
 
 import androidx.annotation.DrawableRes
 import org.jellyfin.androidtv.R
+import org.jellyfin.sdk.model.api.BaseItemKind
 import java.util.UUID
 
 const val ITEM_ACTION_KIND_PLAY_QUEUE = "play-queue"
 const val ITEM_ACTION_KIND_TOGGLE = "toggle"
 const val ITEM_ACTION_KIND_REQUEST = "request"
 const val ITEM_ACTION_WATCH_TRAILER = "watch-trailer"
+const val ITEM_ACTION_DOWNLOAD = "download"
 const val ITEM_ACTION_ICON_TRAILER = "trailer"
 const val ITEM_ACTION_ICON_BOOKMARK = "bookmark"
 const val ITEM_ACTION_ICON_DOWNLOAD = "download"
@@ -53,6 +55,13 @@ fun actionIcon(action: ItemAction): Int = when (action.icon) {
 fun isPressable(action: ItemAction): Boolean = action.enabled != false
 
 /**
+ * Whether a press on [action] asks first: a show's Download is the server's "Get series" (same id), which always
+ * confirms with the seasons it would get. A film's Download runs straight away, as before.
+ */
+fun confirmsGetSeries(type: BaseItemKind?, action: ItemAction): Boolean =
+	type == BaseItemKind.SERIES && action.id == ITEM_ACTION_DOWNLOAD
+
+/**
  * Picks the item page button to focus after the buttons change: the [focused] button while it is still in [buttons]
  * and can take focus, otherwise the first one that can (Resume or Play for an owned film, Watch trailer for a virtual
  * one). Null when no button can take focus.
@@ -68,6 +77,34 @@ fun <T> focusTargetFor(buttons: List<T>, focused: T?, canFocus: (T) -> Boolean):
 fun <T> focusRowsBelowButtons(buttons: List<T>, canFocus: (T) -> Boolean): Boolean = buttons.none(canFocus)
 
 /**
+ * Remembers that the item page's buttons can't take focus, so focus goes to the first row below them: now, when the
+ * page has a row below the details row, and again whenever rows are added there later (the series page's Seasons row
+ * can land after the buttons are settled, even on a page that had no other rows).
+ */
+class RowsBelowButtonsFocus {
+	private var requested = false
+
+	/** The buttons can't take focus. Returns whether a row below them can be selected now. */
+	fun request(rowCount: Int): Boolean {
+		requested = true
+		return rowCount >= MIN_ROWS
+	}
+
+	/** Rows were added right below the details row. Returns whether the first of them should be selected. */
+	fun onRowsAdded(rowCount: Int): Boolean = requested && rowCount >= MIN_ROWS
+
+	/** The buttons were rebuilt; they decide again. */
+	fun reset() {
+		requested = false
+	}
+
+	private companion object {
+		/** The details row and one row below it. */
+		const val MIN_ROWS = 2
+	}
+}
+
+/**
  * Whether the item page moves focus to its default button. It does when nothing has focus, when the focused view has
  * left the window (stale focus crashes the next D-pad press), when focus is on a button row button that is going away,
  * or when the button row was just attached or re-added. Any other focus in the window is the user's choice.
@@ -78,16 +115,17 @@ fun shouldTakeFocus(hasFocus: Boolean, focusAttached: Boolean, focusInRow: Boole
 /**
  * Pairs each of [buttons] with its new action after a press: the action with the same id in [refreshed] (the page's
  * actions fetched again after the POST), or [posted] (the POST's answer) for the action that was pressed. One press can
- * change other actions too (a Download also saves the title, so Save turns on). Buttons whose action isn't answered,
+ * change other actions too (a Download also saves the title, so Save turns on). [posted] is null for a refetch
+ * without a press of these buttons (a Get from the show page's seasons). Buttons whose action isn't answered,
  * or that have no action ([actionOf] null), are left out and keep what they show.
  */
 fun <B> actionUpdatesById(
 	buttons: List<B>,
 	actionOf: (B) -> ItemAction?,
 	refreshed: List<ItemAction>,
-	posted: ItemAction,
+	posted: ItemAction?,
 ): List<Pair<B, ItemAction>> {
-	val byId = refreshed.associateBy { it.id } + (posted.id to posted)
+	val byId = refreshed.associateBy { it.id } + listOfNotNull(posted?.let { it.id to it })
 	return buttons.mapNotNull { button ->
 		val id = actionOf(button)?.id ?: return@mapNotNull null
 		byId[id]?.let { button to it }
