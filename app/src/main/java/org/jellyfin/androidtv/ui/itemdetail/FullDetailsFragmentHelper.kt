@@ -486,7 +486,7 @@ fun FullDetailsFragment.addServerActions(row: MyDetailsOverviewRow, item: BaseIt
 
 /**
  * Focuses the item page's default button (see [focusTargetFor]), preferring [preferred] or the focused button while
- * they stay. Focus the user moved anywhere else in the window (the rows below, an overlay) is left alone, see
+ * they stay. Focus the user moved anywhere else on the page (the rows below, the toolbar) is left alone, see
  * [shouldTakeFocus]; [rowRebuilt] is set when the button row was just attached or re-added, so its focus was dropped.
  * Before the button row is in the window this waits for it to be attached, with one pending request per page.
  */
@@ -526,13 +526,25 @@ fun FullDetailsFragment.focusDefaultButton(preferred: TextUnderButton? = null, r
 	}
 
 	val windowFocus = activity?.currentFocus
+	val page = view
 	val take = shouldTakeFocus(
 		hasFocus = windowFocus != null,
 		focusAttached = windowFocus?.isAttachedToWindow == true,
+		focusInPage = windowFocus != null && page != null && windowFocus.isInside(page),
 		focusInRow = windowFocus != null && windowFocus.parent === target.parent,
 		rowRebuilt = rowRebuilt,
 	)
 	if (take) target.requestFocus()
+}
+
+/** Whether this view is [ancestor] or one of its descendants. */
+private fun View.isInside(ancestor: View): Boolean {
+	var current: View? = this
+	while (current != null) {
+		if (current === ancestor) return true
+		current = current.parent as? View
+	}
+	return false
 }
 
 /**

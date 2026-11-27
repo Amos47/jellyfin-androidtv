@@ -108,11 +108,18 @@ class RowsBelowButtonsFocus {
 
 /**
  * Whether the item page moves focus to its default button. It does when nothing has focus, when the focused view has
- * left the window (stale focus crashes the next D-pad press), when focus is on a button row button that is going away,
- * or when the button row was just attached or re-added. Any other focus in the window is the user's choice.
+ * left the window (stale focus crashes the next D-pad press), when focus is still on the page being left (its views stay
+ * in the window while it fades out, and lose focus once they go, leaving the page with none), when focus is on a button
+ * row button that is going away, or when the button row was just attached or re-added. Any other focus on the page is
+ * the user's choice.
  */
-fun shouldTakeFocus(hasFocus: Boolean, focusAttached: Boolean, focusInRow: Boolean, rowRebuilt: Boolean): Boolean =
-	!hasFocus || !focusAttached || focusInRow || rowRebuilt
+fun shouldTakeFocus(
+	hasFocus: Boolean,
+	focusAttached: Boolean,
+	focusInPage: Boolean,
+	focusInRow: Boolean,
+	rowRebuilt: Boolean,
+): Boolean = !hasFocus || !focusAttached || !focusInPage || focusInRow || rowRebuilt
 
 /**
  * Pairs each of [buttons] with its new action after a press: the action with the same id in [refreshed] (the page's
