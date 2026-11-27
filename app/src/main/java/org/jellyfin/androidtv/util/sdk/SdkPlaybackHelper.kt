@@ -44,6 +44,9 @@ class SdkPlaybackHelper(
 		const val ITEM_QUERY_LIMIT = 150
 	}
 
+	// Personal fork: card launches still loading their item (the helper is a single)
+	private val launchGate = LaunchGate<UUID>()
+
 	override fun getItemsToPlay(
 		context: Context,
 		mainItem: BaseItemDto,
@@ -261,6 +264,9 @@ class SdkPlaybackHelper(
 	}
 
 	override fun retrieveAndPlay(itemId: UUID, shuffle: Boolean, context: Context) {
+		// Personal fork: a second OK on a wide card (or Play key) while this launch loads is ignored, so only one player opens
+		if (!launchGate.tryStart(itemId)) return
+		// Cleared when the launch ends however it ends: played, failed, or cancelled before it ran
 		getScope(context).launch {
 			val resumeSubtractDuration =
 				userPreferences[UserPreferences.resumeSubtractDuration].toIntOrNull()?.seconds
@@ -277,7 +283,7 @@ class SdkPlaybackHelper(
 			val items = getItems(item, allowIntros, shuffle)
 
 			launchRetrieved(context, item, items, pos.inWholeMilliseconds.toInt(), shuffle)
-		}
+		}.invokeOnCompletion { launchGate.finish(itemId) }
 	}
 
 	/** Plays [items], retrieved for [item], from [position] (milliseconds) in the first one. */
