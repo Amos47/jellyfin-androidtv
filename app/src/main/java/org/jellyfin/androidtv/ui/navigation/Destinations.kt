@@ -88,8 +88,11 @@ object Destinations {
 	}
 
 	// Item details
-	fun itemDetails(item: UUID) = fragmentDestination<FullDetailsFragment> {
+	// Personal fork: [listId] is the discovery list the item was opened from (its Watch trailer queue goes on through it)
+	@JvmOverloads
+	fun itemDetails(item: UUID, listId: String? = null) = fragmentDestination<FullDetailsFragment> {
 		putString("ItemId", item.toString())
+		if (listId != null) putString("ListId", listId)
 	}
 
 	// TODO only pass item id instead of complete JSON to browsing destinations

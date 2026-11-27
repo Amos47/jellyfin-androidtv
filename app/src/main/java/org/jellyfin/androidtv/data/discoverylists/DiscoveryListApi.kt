@@ -45,9 +45,9 @@ sealed interface ListPageResult {
 class DiscoveryListApi(private val transport: HomeRowsTransport) {
 	private val json: Json = ApiSerializer.json
 
-	/** The page for [listId]. */
+	/** The page for [listId], with the films' overviews, images and user data (as the web asks). */
 	suspend fun page(listId: String): ListPageResult = try {
-		val result = transport.send("GET", "${listPath(listId)}/Page")
+		val result = transport.send("GET", "${listPath(listId)}/Page", pageQuery)
 		when {
 			result.status in 200..299 -> ListPageResult.Loaded(json.decodeFromString<DiscoveryListPage>(result.body))
 			result.status == 404 -> ListPageResult.Missing
@@ -78,6 +78,12 @@ class DiscoveryListApi(private val transport: HomeRowsTransport) {
 		if (result.status !in 200..299) throw ItemActionsException(result.status)
 		return json.decodeFromString<ActionQueue>(result.body)
 	}
+
+	private val pageQuery = mapOf(
+		"Fields" to "PrimaryImageAspectRatio,Overview",
+		"EnableImageTypes" to "Primary,Backdrop,Thumb,Logo",
+		"EnableUserData" to "true",
+	)
 
 	// Encoded once here; the transport's URL parser keeps existing percent escapes as they are.
 	private fun listPath(listId: String) = "Discovery/Lists/${encode(listId)}"

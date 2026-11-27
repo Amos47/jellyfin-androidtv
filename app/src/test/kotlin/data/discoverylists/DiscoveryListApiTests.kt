@@ -87,4 +87,16 @@ class DiscoveryListApiTests : FunSpec({
 
 		shouldThrow<ItemActionsException> { DiscoveryListApi(transport).queue("x", "watch-trailers") }.status shouldBe 404
 	}
+
+	test("page asks for the films' overviews, images and user data, as the web does") {
+		val transport = FakeHomeRowsTransport { _, _ -> HomeRowsHttpResult(200, """{"Id":"x","Items":[]}""") }
+
+		DiscoveryListApi(transport).page("x")
+
+		transport.calls.single().query shouldBe mapOf(
+			"Fields" to "PrimaryImageAspectRatio,Overview",
+			"EnableImageTypes" to "Primary,Backdrop,Thumb,Logo",
+			"EnableUserData" to "true",
+		)
+	}
 })
