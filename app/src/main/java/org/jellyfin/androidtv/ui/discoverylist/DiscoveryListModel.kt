@@ -81,6 +81,14 @@ fun <T> filmRows(films: List<T>, columns: Int): List<List<T>> = films.chunked(co
 /** Where a film is on the page: its grid row (the header is row 0) and column. */
 data class FilmPlace(val row: Int, val column: Int)
 
+/**
+ * The column to select when focus moves into another film row (each row scrolls on its own, so it would otherwise land
+ * where that row was last left): the column focus came from, or the row's last film when the row is shorter. Null for
+ * an empty row.
+ */
+fun columnOnRowChange(previousColumn: Int, rowSize: Int): Int? =
+	if (rowSize <= 0) null else previousColumn.coerceIn(0, rowSize - 1)
+
 fun filmPlace(index: Int, columns: Int) = FilmPlace(row = 1 + index / columns, column = index % columns)
 
 /**

@@ -8,6 +8,7 @@ import androidx.leanback.widget.ClassPresenterSelector
 import androidx.leanback.widget.ListRow
 import androidx.leanback.widget.ListRowPresenter
 import androidx.leanback.widget.OnItemViewClickedListener
+import androidx.leanback.widget.OnItemViewSelectedListener
 import androidx.leanback.widget.Row
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CancellationException
@@ -80,11 +81,35 @@ class DiscoveryListFragment : RowsSupportFragment() {
 	/** The film last opened from the page, by its place in the list, so Back lands on it. */
 	private var openedFilm: Int? = null
 
+	/** The film row and column focus is on, so moving between rows keeps the column, as a grid does. */
+	private var selectedFilmRow: Int? = null
+	private var selectedColumn: Int? = null
+
 	override fun onCreate(savedInstanceState: Bundle?) {
 		super.onCreate(savedInstanceState)
 
 		adapter = rows
 		render(loader.state)
+
+		onItemViewSelectedListener = OnItemViewSelectedListener { _, item, _, row ->
+			// The header keeps the column, so Down from Watch trailers goes back to the film row as it was left
+			val filmRow = row as? ListRow ?: return@OnItemViewSelectedListener
+			@Suppress("UNCHECKED_CAST")
+			val films = filmRow.adapter as MutableObjectAdapter<BaseItemDtoBaseRowItem>
+			val rowIndex = rows.indexOf(filmRow)
+			val column = films.indexOf(item as? BaseItemDtoBaseRowItem ?: return@OnItemViewSelectedListener)
+
+			val previousColumn = selectedColumn
+			val rowChanged = rowIndex != selectedFilmRow
+			selectedFilmRow = rowIndex
+			val target = if (rowChanged && previousColumn != null) columnOnRowChange(previousColumn, films.size()) else null
+			if (target != null && target != column) {
+				// Selecting the target reports it here again, on the same row, which records it
+				setSelectedPosition(rowIndex, false, ListRowPresenter.SelectItemViewHolderTask(target))
+			} else {
+				selectedColumn = column
+			}
+		}
 
 		onItemViewClickedListener = OnItemViewClickedListener { _, item, _, _ ->
 			val film = (item as? BaseItemDtoBaseRowItem)?.baseItem ?: return@OnItemViewClickedListener

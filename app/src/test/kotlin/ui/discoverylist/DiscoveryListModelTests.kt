@@ -145,6 +145,20 @@ class DiscoveryListModelTests : FunSpec({
 			filmRows(emptyList<Int>(), columns = 7) shouldBe emptyList()
 		}
 
+		test("moving to another film row keeps the column") {
+			columnOnRowChange(previousColumn = 4, rowSize = 7) shouldBe 4
+			columnOnRowChange(previousColumn = 0, rowSize = 7) shouldBe 0
+		}
+
+		test("Down into a shorter last row lands on its last film, and Up from it keeps its column") {
+			columnOnRowChange(previousColumn = 5, rowSize = 3) shouldBe 2
+			columnOnRowChange(previousColumn = 2, rowSize = 7) shouldBe 2
+		}
+
+		test("an empty row has no column") {
+			columnOnRowChange(previousColumn = 3, rowSize = 0) shouldBe null
+		}
+
 		test("a film's place is its row (after the header row) and column") {
 			filmPlace(index = 0, columns = 7) shouldBe FilmPlace(row = 1, column = 0)
 			filmPlace(index = 9, columns = 7) shouldBe FilmPlace(row = 2, column = 2)

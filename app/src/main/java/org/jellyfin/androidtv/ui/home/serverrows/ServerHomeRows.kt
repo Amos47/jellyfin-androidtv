@@ -8,6 +8,7 @@ import org.jellyfin.androidtv.data.homerows.HomeRowInstance
 import org.jellyfin.androidtv.data.homerows.HomeRowItems
 import org.jellyfin.androidtv.data.homerows.HomeRowPresentation
 import org.jellyfin.androidtv.data.homerows.HomeRowsApi
+import org.jellyfin.androidtv.ui.GridButton
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.jellyfin.sdk.model.api.BaseItemKind
 import org.jellyfin.sdk.model.api.PlayAccess
@@ -55,6 +56,13 @@ fun seeAllFor(row: LoadedServerRow): String? = when (row.style) {
 	ServerRowStyle.LIBRARY_BUTTONS, ServerRowStyle.LIBRARY_TILES -> null
 	else -> row.items.presentation.pageListId?.takeIf { it.isNotBlank() }
 }
+
+/**
+ * What a server home row's adapter holds: its items, then its [seeAll] card when it has one. An empty row (a refresh
+ * that came back empty, which removes the row) gets no card.
+ */
+fun serverRowEntries(items: List<BaseItemDto>, seeAll: GridButton?): List<Any> =
+	if (seeAll == null || items.isEmpty()) items else items + seeAll
 
 /**
  * Loads the server layout and every shown row's first page, in parallel. Returns null on a stock server, or when the

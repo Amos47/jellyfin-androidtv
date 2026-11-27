@@ -227,4 +227,26 @@ class ServerHomeRowsTests : FunSpec({
 			seeAllFor(loaded(ServerRowStyle.LIBRARY_TILES, "x")) shouldBe null
 		}
 	}
+
+	context("serverRowEntries") {
+		val seeAll = SeeAllButton("heist-films", "Heist films", "See all")
+		val films = listOf(item(BaseItemKind.MOVIE), item(BaseItemKind.MOVIE))
+
+		test("a loaded row ends with its See all card") {
+			serverRowEntries(films, seeAll) shouldBe films + seeAll
+		}
+
+		test("a refreshed row still ends with it, once") {
+			val refreshed = listOf(item(BaseItemKind.MOVIE))
+			serverRowEntries(refreshed, seeAll) shouldBe refreshed + seeAll
+		}
+
+		test("an empty refresh has no See all card (the row goes)") {
+			serverRowEntries(emptyList(), seeAll) shouldBe emptyList()
+		}
+
+		test("a row without a list page is just its items") {
+			serverRowEntries(films, null) shouldBe films
+		}
+	}
 })

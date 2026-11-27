@@ -12,6 +12,7 @@ import kotlinx.coroutines.withContext
 import org.jellyfin.androidtv.constant.QueryType
 import org.jellyfin.androidtv.data.homerows.HomeRowsApi
 import org.jellyfin.androidtv.ui.GridButton
+import org.jellyfin.androidtv.ui.home.serverrows.serverRowEntries
 import org.jellyfin.androidtv.ui.presentation.MutableObjectAdapter
 import org.jellyfin.sdk.model.api.BaseItemDto
 import org.koin.core.component.KoinComponent
@@ -38,7 +39,7 @@ class HomeRowItemAdapter(
 	fun setInitialItems(items: List<BaseItemDto>) {
 		// The base Retrieve() stamps lastFullRetrieve and resets itemsLoaded; it does nothing else for QueryType.HomeRow.
 		super.Retrieve()
-		setItems(items = withSeeAll(items), transform = ::toRowItem)
+		setItems(items = serverRowEntries(items, seeAll), transform = ::toRowItem)
 		notifyRetrieveFinished()
 	}
 
@@ -50,7 +51,7 @@ class HomeRowItemAdapter(
 				val items = withContext(Dispatchers.IO) { homeRowsApi.getItems(rowId) }
 				val shown = if (items.error == null) items.items else emptyList()
 
-				setItems(items = if (shown.isEmpty()) shown else withSeeAll(shown), transform = ::toRowItem)
+				setItems(items = serverRowEntries(shown, seeAll), transform = ::toRowItem)
 				if (shown.isEmpty()) removeRow()
 			}.fold(
 				onSuccess = { notifyRetrieveFinished() },
@@ -58,8 +59,6 @@ class HomeRowItemAdapter(
 			)
 		}
 	}
-
-	private fun withSeeAll(items: List<BaseItemDto>): List<Any> = if (seeAll == null) items else items + seeAll
 
 	private fun toRowItem(item: Any, @Suppress("UNUSED_PARAMETER") index: Int): BaseRowItem = when (item) {
 		is GridButton -> GridButtonBaseRowItem(item)
