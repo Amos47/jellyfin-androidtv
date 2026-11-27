@@ -11,6 +11,7 @@ import kotlinx.coroutines.withContext
 import org.jellyfin.androidtv.R
 import org.jellyfin.androidtv.data.repository.ItemRepository
 import org.jellyfin.androidtv.preference.UserPreferences
+import org.jellyfin.androidtv.ui.InteractionTrackerViewModel
 import org.jellyfin.androidtv.ui.playback.PlaybackControllerContainer
 import org.jellyfin.androidtv.ui.playback.PlaybackLauncher
 import org.jellyfin.androidtv.util.PlaybackHelper
@@ -37,6 +38,7 @@ class SdkPlaybackHelper(
 	private val userPreferences: UserPreferences,
 	private val playbackLauncher: PlaybackLauncher,
 	private val playbackControllerContainer: PlaybackControllerContainer,
+	private val interactionTracker: InteractionTrackerViewModel,
 ) : PlaybackHelper {
 	companion object {
 		const val ITEM_QUERY_LIMIT = 150
@@ -274,15 +276,23 @@ class SdkPlaybackHelper(
 			val allowIntros = pos == Duration.ZERO && item.type == BaseItemKind.MOVIE
 			val items = getItems(item, allowIntros, shuffle)
 
-			playbackLauncher.launch(
-				context,
-				items,
-				pos.inWholeMilliseconds.toInt(),
-				playbackControllerContainer.playbackController?.hasFragment() == true,
-				0,
-				shuffle,
-			)
+			launchRetrieved(context, item, items, pos.inWholeMilliseconds.toInt(), shuffle)
 		}
+	}
+
+	/** Plays [items], retrieved for [item], from [position] (milliseconds) in the first one. */
+	internal fun launchRetrieved(context: Context, item: BaseItemDto, items: List<BaseItemDto>, position: Int, shuffle: Boolean) {
+		// Personal fork: start a still-watching session, as the details page's Play and Resume do, so a card click or the
+		// Play key that starts an episode queue doesn't carry earlier counts into "Are you still watching?"
+		interactionTracker.notifyStartSession(item, items)
+		playbackLauncher.launch(
+			context,
+			items,
+			position,
+			playbackControllerContainer.playbackController?.hasFragment() == true,
+			0,
+			shuffle,
+		)
 	}
 
 	override fun retrieveAndPlay(itemIds: List<UUID>, shuffle: Boolean, position: Long?, index: Int?, context: Context) {
