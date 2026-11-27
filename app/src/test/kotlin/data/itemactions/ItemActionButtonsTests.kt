@@ -3,6 +3,8 @@ package org.jellyfin.androidtv.data.itemactions
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import org.jellyfin.androidtv.R
+import org.jellyfin.sdk.model.api.BaseItemDto
+import org.jellyfin.sdk.model.api.BaseItemKind
 import java.util.UUID
 
 class ItemActionButtonsTests : FunSpec({
@@ -97,6 +99,59 @@ class ItemActionButtonsTests : FunSpec({
 		val missing = UUID.randomUUID()
 
 		inQueueOrder(listOf(c, missing, a, b), listOf(a, b, c)) { it } shouldBe listOf(c, a, b)
+	}
+
+	context("playableQueue") {
+		val heat = UUID.fromString("11111111-2222-3333-4444-555555555555")
+		val ronin = UUID.fromString("66666666-2222-3333-4444-555555555555")
+		fun trailer(id: UUID, name: String) = BaseItemDto(id = id, name = name, type = BaseItemKind.TRAILER)
+
+		test("plays the fetched items in queue order with the queue's titles, skipping ids the server didn't return") {
+			val missing = UUID.randomUUID()
+			val queue = ActionQueue(
+				itemIds = listOf(ronin, missing, heat),
+				items = listOf(QueueEntry(ronin, "Ronin", "Trailer · 1998", null), QueueEntry(missing, "Gone"), QueueEntry(heat, null)),
+			)
+
+			val played = playableQueue(queue, listOf(trailer(heat, "Heat trailer"), trailer(ronin, "Ronin trailer")))
+
+			played.map { it.id } shouldBe listOf(ronin, heat)
+			played.map { it.name } shouldBe listOf("Ronin", "Heat trailer")
+		}
+
+		test("carries the queue's subtitle as the player's second line (seriesName)") {
+			val queue = ActionQueue(
+				itemIds = listOf(heat, ronin),
+				items = listOf(QueueEntry(heat, "Heat", "Trailer · 1995"), QueueEntry(ronin, "Ronin", " ")),
+			)
+
+			val played = playableQueue(queue, listOf(trailer(heat, "Heat trailer"), trailer(ronin, "Ronin trailer")))
+
+			played.map { it.seriesName } shouldBe listOf("Trailer · 1995", null)
+		}
+
+		test("keeps the items' own names on an older server without titles") {
+			val played = playableQueue(ActionQueue(itemIds = listOf(heat)), listOf(trailer(heat, "Heat trailer"))).single()
+
+			played.name shouldBe "Heat trailer"
+			played.seriesName shouldBe null
+		}
+	}
+
+	test("the old player's second line is a trailer's queue subtitle, nothing for other items") {
+		val subtitled = BaseItemDto(id = UUID.randomUUID(), type = BaseItemKind.TRAILER, seriesName = "Trailer · 1995")
+		trailerSubtitle(subtitled) shouldBe "Trailer · 1995"
+		trailerSubtitle(subtitled.copy(seriesName = null)) shouldBe null
+		trailerSubtitle(subtitled.copy(type = BaseItemKind.MOVIE)) shouldBe null
+		trailerSubtitle(subtitled.copy(type = BaseItemKind.RECORDING)) shouldBe null
+	}
+
+	test("a page opened from a list queues that list; a page without one sends none") {
+		queueListId("heist") shouldBe "heist"
+		queueListId("user:abc") shouldBe "user:abc"
+		queueListId(null) shouldBe null
+		queueListId("") shouldBe null
+		queueListId("  ") shouldBe null
 	}
 })
 

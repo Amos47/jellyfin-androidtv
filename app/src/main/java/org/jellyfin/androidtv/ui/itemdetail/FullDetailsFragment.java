@@ -130,6 +130,8 @@ public class FullDetailsFragment extends Fragment implements RecordingIndicatorV
     protected BaseItemDto mProgramInfo;
     protected SeriesTimerInfoDto mSeriesTimerInfo;
     protected UUID mItemId;
+    // Personal fork: see onCreateView and FullDetailsFragmentHelper.playActionQueue
+    String mListId;
     protected UUID mChannelId;
     protected BaseRowItem mCurrentItem;
     private Instant mLastUpdated;
@@ -193,6 +195,8 @@ public class FullDetailsFragment extends Fragment implements RecordingIndicatorV
 
         mItemId = Utils.uuidOrNull(getArguments().getString("ItemId"));
         mChannelId = Utils.uuidOrNull(getArguments().getString("ChannelId"));
+        // Personal fork: the discovery list the page was opened from, its trailer queue goes on through that list
+        mListId = getArguments().getString("ListId");
         String programJson = getArguments().getString("ProgramInfo");
         if (programJson != null) {
             mProgramInfo = Json.Default.decodeFromString(BaseItemDto.Companion.serializer(), programJson);
@@ -811,6 +815,12 @@ public class FullDetailsFragment extends Fragment implements RecordingIndicatorV
     // Personal fork: buttons for the server's item actions, see FullDetailsFragmentHelper.addServerActions
     final List<TextUnderButton> serverActionButtons = new ArrayList<>();
     int actionsGeneration = 0;
+    // Personal fork: "Not in your library" where Play would be, on a discovery film or show without a trailer
+    final NotInLibraryLine notInLibraryLine = new NotInLibraryLine(visible -> {
+        if (mDetailsOverviewRow != null) mDetailsOverviewRow.setNotInLibrary(visible);
+        if (mDorPresenter != null && mDorPresenter.getViewHolder() != null) mDorPresenter.getViewHolder().setNotInLibrary(visible);
+        return null;
+    });
     // Personal fork: the button row has nothing to focus, so focus goes to the first row below it (now or when rows land)
     final RowsBelowButtonsFocus rowsBelowButtonsFocus = new RowsBelowButtonsFocus();
     final ActionPressGate actionPressGate = new ActionPressGate();
@@ -1020,7 +1030,7 @@ public class FullDetailsFragment extends Fragment implements RecordingIndicatorV
         }
 
         org.jellyfin.sdk.model.api.UserItemDataDto userData = mBaseItem.getUserData();
-        // Personal fork: a virtual series (show discovery) has nothing to mark watched or favorite, as on iOS
+        // Personal fork: a discovery film or show (virtual) has nothing to mark watched or favorite, as on iOS
         mWatchedToggleButton = null;
         favButton = null;
         if (userData != null && mProgramInfo == null && VirtualSeriesKt.getHasWatchedState(mBaseItem)) {

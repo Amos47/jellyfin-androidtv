@@ -8,9 +8,7 @@ import org.jellyfin.androidtv.data.discoverylists.DiscoveryListApi
 import org.jellyfin.androidtv.data.discoverylists.DiscoveryListPage
 import org.jellyfin.androidtv.data.homerows.FakeHomeRowsTransport
 import org.jellyfin.androidtv.data.homerows.HomeRowsHttpResult
-import org.jellyfin.androidtv.data.itemactions.ActionQueue
 import org.jellyfin.androidtv.data.itemactions.ItemAction
-import org.jellyfin.androidtv.data.itemactions.QueueEntry
 import org.jellyfin.sdk.model.api.BaseItemDto
 import java.io.IOException
 import java.util.UUID
@@ -162,25 +160,6 @@ class DiscoveryListModelTests : FunSpec({
 		test("a film's place is its row (after the header row) and column") {
 			filmPlace(index = 0, columns = 7) shouldBe FilmPlace(row = 1, column = 0)
 			filmPlace(index = 9, columns = 7) shouldBe FilmPlace(row = 2, column = 2)
-		}
-	}
-
-	context("playableQueue") {
-		test("plays the fetched items in queue order with the queue's titles, skipping ids the server didn't return") {
-			val missing = UUID.randomUUID()
-			val queue = ActionQueue(
-				itemIds = listOf(ronin, missing, heat),
-				items = listOf(QueueEntry(ronin, "Ronin", "Trailer · 1998", null), QueueEntry(missing, "Gone"), QueueEntry(heat, null)),
-			)
-
-			val played = playableQueue(queue, listOf(film(heat, "Heat trailer"), film(ronin, "Ronin trailer")))
-
-			played.map { it.id } shouldBe listOf(ronin, heat)
-			played.map { it.name } shouldBe listOf("Ronin", "Heat trailer")
-		}
-
-		test("keeps the items' own names on an older server without titles") {
-			playableQueue(ActionQueue(itemIds = listOf(heat)), listOf(film(heat, "Heat trailer"))).single().name shouldBe "Heat trailer"
 		}
 	}
 })

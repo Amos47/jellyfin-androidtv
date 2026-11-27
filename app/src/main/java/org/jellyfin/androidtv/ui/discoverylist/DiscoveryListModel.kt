@@ -7,10 +7,8 @@ import org.jellyfin.androidtv.R
 import org.jellyfin.androidtv.data.discoverylists.DiscoveryListApi
 import org.jellyfin.androidtv.data.discoverylists.DiscoveryListPage
 import org.jellyfin.androidtv.data.discoverylists.ListPageResult
-import org.jellyfin.androidtv.data.itemactions.ActionQueue
 import org.jellyfin.androidtv.data.itemactions.ITEM_ACTION_KIND_PLAY_QUEUE
 import org.jellyfin.androidtv.data.itemactions.ItemAction
-import org.jellyfin.androidtv.data.itemactions.inQueueOrder
 import org.jellyfin.sdk.model.api.BaseItemDto
 
 /*
@@ -91,11 +89,3 @@ fun columnOnRowChange(previousColumn: Int, rowSize: Int): Int? =
 
 fun filmPlace(index: Int, columns: Int) = FilmPlace(row = 1 + index / columns, column = index % columns)
 
-/**
- * What Watch trailers plays: the [fetched] items in the [queue]'s order (ids the server didn't return are skipped),
- * each named by the queue's title for it (the film's name), when the server sends one.
- */
-fun playableQueue(queue: ActionQueue, fetched: List<BaseItemDto>): List<BaseItemDto> {
-	val titles = queue.items.mapNotNull { entry -> entry.title?.takeIf { it.isNotBlank() }?.let { entry.id to it } }.toMap()
-	return inQueueOrder(queue.itemIds, fetched) { it.id }.map { item -> titles[item.id]?.let { item.copy(name = it) } ?: item }
-}

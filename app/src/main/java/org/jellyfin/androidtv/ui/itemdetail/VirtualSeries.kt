@@ -16,6 +16,13 @@ val BaseItemDto.isVirtualSeries: Boolean
 	get() = type == BaseItemKind.SERIES && locationType == LocationType.VIRTUAL
 
 /**
+ * A discovery item: a film or show the server reports as virtual (in a discovery row or list, not in the library).
+ * Virtual episodes (missing episodes of an owned show) are not.
+ */
+val BaseItemDto.isDiscoveryItem: Boolean
+	get() = (type == BaseItemKind.MOVIE || type == BaseItemKind.SERIES) && locationType == LocationType.VIRTUAL
+
+/**
  * Whether the series page asks for its episode rows (Next up, Seasons, Upcoming): not for a virtual series, and not when
  * the server says the series has no children. An unknown child count still asks.
  */
@@ -38,8 +45,9 @@ val BaseItemDto.showsRunTime: Boolean
 	get() = !isVirtualSeries
 
 /**
- * Whether the item page offers Watched and Favorite, and cards show the watched badge. Not on a virtual series: there is
- * nothing to watch (the server reports a series without episodes as played), and iOS hides them for `isMissing` too.
+ * Whether the item page offers Watched and Favorite, and cards show the watched badge. Not on a discovery film or show
+ * ([isDiscoveryItem]): there is nothing to watch (the server reports a series without episodes as played), and iOS
+ * hides them for `isMissing` too.
  */
 val BaseItemDto.hasWatchedState: Boolean
-	get() = !isVirtualSeries
+	get() = !isDiscoveryItem

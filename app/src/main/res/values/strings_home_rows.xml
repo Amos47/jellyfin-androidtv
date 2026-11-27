@@ -91,4 +91,5 @@
 	<string name="discovery_list_no_items">No items</string>
 	<string name="discovery_list_missing">This list isn\'t available any more</string>
 	<string name="discovery_list_failed">Couldn\'t load this list</string>
+	<string name="item_not_in_library">Not in your library</string>
 </resources>

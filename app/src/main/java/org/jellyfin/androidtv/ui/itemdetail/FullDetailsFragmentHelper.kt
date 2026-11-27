@@ -21,8 +21,9 @@ import org.jellyfin.androidtv.data.itemactions.confirmsGetSeries
 import org.jellyfin.androidtv.data.itemactions.focusRowsBelowButtons
 import org.jellyfin.androidtv.data.itemactions.focusTargetFor
 import org.jellyfin.androidtv.data.itemactions.shouldTakeFocus
-import org.jellyfin.androidtv.data.itemactions.inQueueOrder
 import org.jellyfin.androidtv.data.itemactions.isPressable
+import org.jellyfin.androidtv.data.itemactions.playableQueue
+import org.jellyfin.androidtv.data.itemactions.queueListId
 import org.jellyfin.androidtv.data.model.DataRefreshService
 import org.jellyfin.androidtv.data.repository.ItemMutationRepository
 import org.jellyfin.androidtv.data.repository.ItemRepository
@@ -430,17 +431,21 @@ fun FullDetailsFragment.getLiveTvChannel(
  * Personal fork: asks the server for the item page's actions and adds a button for each at [index] (where the stock
  * trailer button goes), in server order. The page doesn't wait for this: the buttons appear when the server answers,
  * if the page still shows the same item and buttons. A `watch-trailer` action replaces the stock trailer button. Stock
- * servers answer 404, which leaves the page as it was.
+ * servers answer 404, which leaves the page as it was. The answer also decides the "Not in your library" line, see
+ * [NotInLibraryLine].
  */
 fun FullDetailsFragment.addServerActions(row: MyDetailsOverviewRow, item: BaseItemDto, index: Int, buttonSize: Int) {
 	val itemActionsApi by inject<ItemActionsApi>()
 	val generation = actionsGeneration
+	val onLoaded = notInLibraryLine.begin(item)
 
 	lifecycleScope.launch {
-		val actions = withContext(Dispatchers.IO) { itemActionsApi.getActions(item.id) }
+		val load = withContext(Dispatchers.IO) { itemActionsApi.loadActions(item.id) }
+		val actions = load.actions
 		// Only add them to the page that asked: still attached, same item, same buttons
 		val samePage = row === mDetailsOverviewRow && generation == actionsGeneration && mBaseItem?.id == item.id
 		if (!isAdded || !samePage) return@launch
+		onLoaded(load)
 
 		val stockTrailer = trailerButton?.takeIf { it in row.actions }
 		val plan = actionButtonsFor(actions, hasLocalTrailers = stockTrailer != null)
@@ -631,7 +636,11 @@ fun FullDetailsFragment.refreshServerActions() {
 	}
 }
 
-/** Plays a `play-queue` action: the server's queue ids, fetched in one call and played in the server's order. */
+/**
+ * Plays a `play-queue` action: the server's queue ids, fetched in one call and played in the server's order, named by
+ * the queue's titles ([playableQueue]). A page opened from a discovery list sends that list ([queueListId]), so the
+ * trailers go on through the list.
+ */
 private fun FullDetailsFragment.playActionQueue(item: BaseItemDto, action: ItemAction) {
 	val api by inject<ApiClient>()
 	val itemActionsApi by inject<ItemActionsApi>()
@@ -642,9 +651,9 @@ private fun FullDetailsFragment.playActionQueue(item: BaseItemDto, action: ItemA
 	lifecycleScope.launch {
 		val items = try {
 			withContext(Dispatchers.IO) {
-				val ids = itemActionsApi.getQueue(item.id, action.id).itemIds
-				if (ids.isEmpty()) emptyList()
-				else inQueueOrder(ids, api.itemsApi.getItems(ids = ids, fields = ItemRepository.itemFields).content.items) { it.id }
+				val queue = itemActionsApi.getQueue(item.id, action.id, queueListId(mListId))
+				if (queue.itemIds.isEmpty()) emptyList()
+				else playableQueue(queue, api.itemsApi.getItems(ids = queue.itemIds, fields = ItemRepository.itemFields).content.items)
 			}
 		} catch (error: CancellationException) {
 			throw error
