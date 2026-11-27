@@ -280,7 +280,7 @@ class SeasonsRowModelTests : FunSpec({
 
 			val taken = refresh.take()
 			taken shouldNotBe null
-			refresh.landed(taken)
+			refresh.landed(taken, libraryLoaded = true)
 
 			refresh.take() shouldBe null
 		}
@@ -293,9 +293,9 @@ class SeasonsRowModelTests : FunSpec({
 			val poll = refresh.take()
 
 			poll shouldNotBe null
-			refresh.landed(poll)
+			refresh.landed(poll, libraryLoaded = true)
 			refresh.take() shouldBe null
-			refresh.landed(afterPlayback)
+			refresh.landed(afterPlayback, libraryLoaded = true)
 			refresh.take() shouldBe null
 		}
 
@@ -304,7 +304,16 @@ class SeasonsRowModelTests : FunSpec({
 			refresh.request()
 			val first = refresh.take()
 			refresh.request()
-			refresh.landed(first)
+			refresh.landed(first, libraryLoaded = true)
+
+			refresh.take() shouldNotBe null
+		}
+
+		test("a reload whose library episodes failed to load leaves the refresh pending") {
+			val refresh = PendingLibraryRefresh()
+			refresh.request()
+			val taken = refresh.take()
+			refresh.landed(taken, libraryLoaded = false)
 
 			refresh.take() shouldNotBe null
 		}
@@ -313,7 +322,7 @@ class SeasonsRowModelTests : FunSpec({
 			val refresh = PendingLibraryRefresh()
 			val poll = refresh.take()
 			refresh.request()
-			refresh.landed(poll)
+			refresh.landed(poll, libraryLoaded = true)
 
 			refresh.take() shouldNotBe null
 		}

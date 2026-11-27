@@ -141,7 +141,8 @@ class SeasonsLoadGuard {
 /**
  * Personal fork: the library refresh asked for on Back from playback (watched marks and progress). It stays pending
  * until a reload that took it lands, so a poll or a Get's reload that supersedes the playback one still refreshes the
- * library. A reload [take]s it as it starts and calls [landed] with what it took once it has updated the rows.
+ * library. A reload [take]s it as it starts and calls [landed] with what it took once it has updated the rows; a reload
+ * whose library episodes failed to load leaves it pending, so the next one tries again.
  */
 class PendingLibraryRefresh {
 	private var requested = 0
@@ -154,9 +155,9 @@ class PendingLibraryRefresh {
 	/** What a starting reload covers; null when no refresh is pending. */
 	fun take(): Int? = requested.takeIf { it != done }
 
-	/** The reload that [take]s [taken] landed: those requests are done, later ones stay pending. */
-	fun landed(taken: Int?) {
-		if (taken != null && taken > done) done = taken
+	/** The reload that [take]s [taken] landed: those requests are done (when [libraryLoaded]), later ones stay pending. */
+	fun landed(taken: Int?, libraryLoaded: Boolean) {
+		if (libraryLoaded && taken != null && taken > done) done = taken
 	}
 }
 

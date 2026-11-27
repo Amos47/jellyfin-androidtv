@@ -81,8 +81,9 @@ class DiscoveryListFragment : RowsSupportFragment() {
 	private val cardPresenter = CardPresenter(true, ImageType.POSTER, 150)
 	private val pressGate = ActionPressGate()
 
-	/** The state on screen. */
+	/** The state on screen, and its header row. */
 	private var shown: DiscoveryListState? = null
+	private var shownHeader: DiscoveryListHeaderRow? = null
 
 	private var showJob: Job? = null
 
@@ -165,6 +166,8 @@ class DiscoveryListFragment : RowsSupportFragment() {
 
 		showBackdrop()
 		selectFilmAfterTrailers()
+		// A list that failed (or went missing) while the page was behind another one: its Retry or Back wasn't focused
+		shown?.let(::focusOnResume)?.let(::focus)
 		load()
 	}
 
@@ -181,6 +184,7 @@ class DiscoveryListFragment : RowsSupportFragment() {
 	}
 
 	private fun render(state: DiscoveryListState) {
+		val previous = shown
 		shown = state
 		val loaded = state as? DiscoveryListState.Loaded
 		val films = loaded?.page?.items.orEmpty()
@@ -197,16 +201,34 @@ class DiscoveryListFragment : RowsSupportFragment() {
 				chunk.forEach { add(BaseItemDtoBaseRowItem(it)) }
 			})
 		}
+		shownHeader = header
 		rows.replaceAll(listOf(header) + filmRows)
 
 		// Without a Watch trailers button the header can't take focus, so the films start with it
 		if (header.button == null && filmRows.isNotEmpty() && openedFilm == null) setSelectedPosition(1, false)
-		// Retry or Back takes focus as it shows (the header had nothing focusable while loading)
-		header.messageButton?.let { button ->
-			setSelectedPosition(0, false)
-			button.post { if (isResumed && button.isAttachedToWindow) button.requestFocus() }
-		}
+		// Retry or Back takes focus as it shows; a list loaded by Retry moves it off the gone button
+		focusAfterRender(previous, state)?.let(::focus)
 		if (isResumed) showBackdrop()
+	}
+
+	/** Gives [target] focus once the rows are laid out, when the page is in front. */
+	private fun focus(target: DiscoveryListFocus) {
+		val header = shownHeader ?: return
+		when (target) {
+			DiscoveryListFocus.MESSAGE_BUTTON -> header.messageButton?.let(::focusHeaderButton)
+			DiscoveryListFocus.WATCH_TRAILERS -> header.button?.let(::focusHeaderButton)
+			DiscoveryListFocus.FIRST_FILM -> {
+				if (rows.size() < 2) return
+				selectFilm(0)
+				val grid = verticalGridView ?: return
+				grid.post { if (isResumed && shownHeader === header) grid.requestFocus() }
+			}
+		}
+	}
+
+	private fun focusHeaderButton(button: View) {
+		setSelectedPosition(0, false)
+		button.post { if (isResumed && button.isAttachedToWindow) button.requestFocus() }
 	}
 
 	private fun showBackdrop() {

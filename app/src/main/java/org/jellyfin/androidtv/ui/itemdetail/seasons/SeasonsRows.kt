@@ -249,7 +249,7 @@ class SeasonsRowsController<P>(
 
 			val episodes = loadLibraryEpisodes(answer, library.toMap(), all = true)
 			if (!isCurrent(load)) return@launch
-			library.putAll(episodes)
+			library.putAll(episodes.found)
 			show = answer
 			addRows()
 		}
@@ -270,10 +270,11 @@ class SeasonsRowsController<P>(
 		val refresh = libraryRefresh.take()
 		val episodes = loadLibraryEpisodes(answer, library.toMap(), all = refresh != null)
 		if (!isCurrent(load)) return
-		library.putAll(episodes)
+		library.putAll(episodes.found)
 		show = answer
 		update()
-		libraryRefresh.landed(refresh)
+		// A failed library fetch keeps the watched refresh pending, so the next reload tries it again
+		libraryRefresh.landed(refresh, libraryLoaded = episodes.allLoaded)
 	}
 
 	/** The page's Get series button went through (or failed): the seasons reload (and poll while one is on its way). */
@@ -429,15 +430,15 @@ class SeasonsRowsController<P>(
 		show: ShowSeasons,
 		known: Map<String, BaseItemDto>,
 		all: Boolean,
-	): Map<String, BaseItemDto> = withContext(Dispatchers.IO) {
+	): LoadedLibraryEpisodes = withContext(Dispatchers.IO) {
 		val userId = userRepository.currentUser.value?.id
 		val found = known.toMutableMap()
-		if (all) {
+		val allEpisodes = if (all) {
 			fetch("the episodes of ${series.id}") {
 				api.tvShowsApi.getEpisodes(seriesId = series.id, userId = userId, fields = ItemRepository.itemFields)
 					.content.items
-			}?.let { found.putAll(libraryEpisodesById(it)) }
-		}
+			}?.also { found.putAll(libraryEpisodesById(it)) }
+		} else null
 
 		val missing = missingLibraryEpisodeIds(show, found)
 		if (missing.isNotEmpty()) {
@@ -445,8 +446,11 @@ class SeasonsRowsController<P>(
 				api.itemsApi.getItems(ids = missing, userId = userId, fields = ItemRepository.itemFields).content.items
 			}?.let { found.putAll(libraryEpisodesById(it)) }
 		}
-		found
+		LoadedLibraryEpisodes(found, allLoaded = !all || allEpisodes != null)
 	}
+
+	/** [found] keyed by [libraryKey]; [allLoaded] is false when the series' episodes were asked for and failed. */
+	private class LoadedLibraryEpisodes(val found: Map<String, BaseItemDto>, val allLoaded: Boolean)
 
 	private suspend fun fetch(what: String, block: suspend () -> List<BaseItemDto>): List<BaseItemDto>? = try {
 		block()

@@ -125,3 +125,23 @@ fun playerKeepsQueuePlace(newPlayerEnabled: Boolean): Boolean = !newPlayerEnable
 /** The toast after a Retry: the failed message when the list failed again (nothing re-renders then), else none. */
 @StringRes
 fun retryFailedMessage(state: DiscoveryListState): Int? = if (state == DiscoveryListState.Failed) R.string.discovery_list_failed else null
+
+/** What the page gives focus to after it renders or comes back to the front. */
+enum class DiscoveryListFocus { MESSAGE_BUTTON, WATCH_TRAILERS, FIRST_FILM }
+
+/**
+ * Focus after the page goes from [previous] to [state]: Retry or Back as it shows (the header had nothing focusable
+ * while loading); after a list loads in place of Retry, which had focus and is gone, Watch trailers, else the first
+ * film. A first load keeps the grid's own focus. Null to leave focus as it is.
+ */
+fun focusAfterRender(previous: DiscoveryListState?, state: DiscoveryListState): DiscoveryListFocus? = when {
+	messageButtonFor(state) != null -> DiscoveryListFocus.MESSAGE_BUTTON
+	previous == null || messageButtonFor(previous) == null || state !is DiscoveryListState.Loaded -> null
+	state.watchTrailers != null -> DiscoveryListFocus.WATCH_TRAILERS
+	state.page.items.isNotEmpty() -> DiscoveryListFocus.FIRST_FILM
+	else -> null
+}
+
+/** Focus when the page is back in front: Retry or Back when it shows one, since it may have shown while behind another page. */
+fun focusOnResume(state: DiscoveryListState): DiscoveryListFocus? =
+	if (messageButtonFor(state) != null) DiscoveryListFocus.MESSAGE_BUTTON else null

@@ -182,6 +182,39 @@ class DiscoveryListModelTests : FunSpec({
 		retryFailedMessage(DiscoveryListState.Loading) shouldBe null
 	}
 
+	context("focus") {
+		val trailers = ItemAction("watch-trailers", "Watch trailers", "trailer", "play-queue")
+		val withFilms = DiscoveryListPage(id = "x", items = listOf(film(heat, "Heat")))
+		val empty = DiscoveryListPage(id = "x")
+
+		test("a list that loads in place of Retry gives focus to Watch trailers, else the first film") {
+			focusAfterRender(DiscoveryListState.Failed, DiscoveryListState.Loaded(withFilms, trailers)) shouldBe
+				DiscoveryListFocus.WATCH_TRAILERS
+			focusAfterRender(DiscoveryListState.Failed, DiscoveryListState.Loaded(withFilms, null)) shouldBe
+				DiscoveryListFocus.FIRST_FILM
+			focusAfterRender(DiscoveryListState.Failed, DiscoveryListState.Loaded(empty, null)) shouldBe null
+		}
+
+		test("a first load keeps the grid's own focus") {
+			focusAfterRender(null, DiscoveryListState.Loading) shouldBe null
+			focusAfterRender(DiscoveryListState.Loading, DiscoveryListState.Loaded(withFilms, trailers)) shouldBe null
+			focusAfterRender(DiscoveryListState.Loading, DiscoveryListState.Loaded(withFilms, null)) shouldBe null
+		}
+
+		test("Retry or Back takes focus as it shows") {
+			focusAfterRender(DiscoveryListState.Loading, DiscoveryListState.Failed) shouldBe DiscoveryListFocus.MESSAGE_BUTTON
+			focusAfterRender(DiscoveryListState.Loading, DiscoveryListState.Missing) shouldBe DiscoveryListFocus.MESSAGE_BUTTON
+			focusAfterRender(DiscoveryListState.Failed, DiscoveryListState.Missing) shouldBe DiscoveryListFocus.MESSAGE_BUTTON
+		}
+
+		test("back in front, a page showing Retry or Back gives it focus (it may have failed while behind another page)") {
+			focusOnResume(DiscoveryListState.Failed) shouldBe DiscoveryListFocus.MESSAGE_BUTTON
+			focusOnResume(DiscoveryListState.Missing) shouldBe DiscoveryListFocus.MESSAGE_BUTTON
+			focusOnResume(DiscoveryListState.Loaded(withFilms, trailers)) shouldBe null
+			focusOnResume(DiscoveryListState.Loading) shouldBe null
+		}
+	}
+
 	test("backdropItem is the page's backdrop film, else none") {
 		val films = listOf(film(heat, "Heat"), film(ronin, "Ronin"))
 
