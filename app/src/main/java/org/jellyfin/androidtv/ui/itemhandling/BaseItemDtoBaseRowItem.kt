@@ -1,6 +1,7 @@
 package org.jellyfin.androidtv.ui.itemhandling
 
 import android.content.Context
+import org.jellyfin.androidtv.ui.itemdetail.seasons.episodeSubText
 import org.jellyfin.androidtv.ui.itemdetail.seasons.getLastPlayedLine
 import org.jellyfin.androidtv.util.apiclient.JellyfinImage
 import org.jellyfin.androidtv.util.apiclient.albumPrimaryImage
@@ -107,10 +108,8 @@ open class BaseItemDtoBaseRowItem @JvmOverloads constructor(
 		BaseItemKind.SEASON if showParentTitle && !baseItem.seriesName.isNullOrBlank() -> baseItem.name
 		BaseItemKind.SEASON -> baseItem.getSubName(context)
 
-		// Personal fork: a watched episode adds "Last played <date>" (show page Episodes row, season page)
-		BaseItemKind.EPISODE -> listOfNotNull(baseItem.getSubName(context), baseItem.getLastPlayedLine(context))
-			.joinToString(" · ")
-			.ifEmpty { null }
+		// Personal fork: a watched episode starts with "Last played <date>" (show page Episodes row, season page)
+		BaseItemKind.EPISODE -> episodeSubText(baseItem.getSubName(context), baseItem.getLastPlayedLine(context))
 
 		else -> baseItem?.getSubName(context)
 	}
