@@ -7,9 +7,11 @@ import org.jellyfin.androidtv.R
 import org.jellyfin.androidtv.data.discoverylists.DiscoveryListApi
 import org.jellyfin.androidtv.data.discoverylists.DiscoveryListPage
 import org.jellyfin.androidtv.data.discoverylists.ListPageResult
+import org.jellyfin.androidtv.data.itemactions.ActionQueue
 import org.jellyfin.androidtv.data.itemactions.ITEM_ACTION_KIND_PLAY_QUEUE
 import org.jellyfin.androidtv.data.itemactions.ItemAction
 import org.jellyfin.sdk.model.api.BaseItemDto
+import java.util.UUID
 
 /*
  * Personal fork: what a discovery list's page shows (Sharkfin's DiscoveryListView, TV form). Everything comes from the
@@ -66,6 +68,15 @@ fun messageFor(state: DiscoveryListState): Int? = when (state) {
 	DiscoveryListState.Failed -> R.string.discovery_list_failed
 }
 
+/** The button under the message: Retry for a list that failed to load, Back for one the server doesn't know. */
+enum class DiscoveryListButton { RETRY, BACK }
+
+fun messageButtonFor(state: DiscoveryListState): DiscoveryListButton? = when (state) {
+	DiscoveryListState.Failed -> DiscoveryListButton.RETRY
+	DiscoveryListState.Missing -> DiscoveryListButton.BACK
+	else -> null
+}
+
 /** The page's title: the server's, else the title of the row it was opened from. */
 fun pageTitle(state: DiscoveryListState, rowTitle: String): String =
 	(state as? DiscoveryListState.Loaded)?.page?.title?.takeIf { it.isNotBlank() } ?: rowTitle
@@ -89,3 +100,17 @@ fun columnOnRowChange(previousColumn: Int, rowSize: Int): Int? =
 
 fun filmPlace(index: Int, columns: Int) = FilmPlace(row = 1 + index / columns, column = index % columns)
 
+
+/**
+ * The film to select when the player closes after Watch trailers (Sharkfin's DiscoveryListFocus), by its place in
+ * [films]: the film of the trailer the player was on, [playerPosition] in [playerQueue] (a place past the end is the
+ * last trailer). The film is its [queue] entry's `FilmId`, else the entry itself. Null when the player was on something
+ * that isn't in [queue], or the film isn't on the page.
+ */
+fun filmAfterTrailers(queue: ActionQueue, playerQueue: List<UUID>, playerPosition: Int, films: List<BaseItemDto>): Int? {
+	if (playerQueue.isEmpty() || playerPosition < 0) return null
+	val playing = playerQueue[playerPosition.coerceAtMost(playerQueue.lastIndex)]
+	if (playing !in queue.itemIds) return null
+	val filmId = queue.items.firstOrNull { it.id == playing }?.filmId ?: playing
+	return films.indexOfFirst { it.id == filmId }.takeIf { it >= 0 }
+}

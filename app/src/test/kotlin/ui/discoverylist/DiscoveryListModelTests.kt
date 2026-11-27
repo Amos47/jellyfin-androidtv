@@ -8,7 +8,9 @@ import org.jellyfin.androidtv.data.discoverylists.DiscoveryListApi
 import org.jellyfin.androidtv.data.discoverylists.DiscoveryListPage
 import org.jellyfin.androidtv.data.homerows.FakeHomeRowsTransport
 import org.jellyfin.androidtv.data.homerows.HomeRowsHttpResult
+import org.jellyfin.androidtv.data.itemactions.ActionQueue
 import org.jellyfin.androidtv.data.itemactions.ItemAction
+import org.jellyfin.androidtv.data.itemactions.QueueEntry
 import org.jellyfin.sdk.model.api.BaseItemDto
 import java.io.IOException
 import java.util.UUID
@@ -120,6 +122,52 @@ class DiscoveryListModelTests : FunSpec({
 		test("is null while loading and when there are films") {
 			messageFor(DiscoveryListState.Loading) shouldBe null
 			messageFor(loaded(listOf(film(heat, "Heat")))) shouldBe null
+		}
+	}
+
+	context("messageButtonFor") {
+		test("a failed list offers Retry and a missing one Back") {
+			messageButtonFor(DiscoveryListState.Failed) shouldBe DiscoveryListButton.RETRY
+			messageButtonFor(DiscoveryListState.Missing) shouldBe DiscoveryListButton.BACK
+		}
+
+		test("loading and loaded pages have no message button") {
+			messageButtonFor(DiscoveryListState.Loading) shouldBe null
+			messageButtonFor(DiscoveryListState.Loaded(DiscoveryListPage(id = "x"), null)) shouldBe null
+			messageButtonFor(DiscoveryListState.Loaded(DiscoveryListPage(id = "x", items = listOf(film(heat, "Heat"))), null)) shouldBe
+				null
+		}
+	}
+
+	context("filmAfterTrailers") {
+		val heatTrailer = UUID.fromString("aaaaaaaa-2222-3333-4444-555555555555")
+		val roninTrailer = UUID.fromString("bbbbbbbb-2222-3333-4444-555555555555")
+		val films = listOf(film(heat, "Heat"), film(ronin, "Ronin"))
+		val queue = ActionQueue(
+			itemIds = listOf(heatTrailer, roninTrailer),
+			items = listOf(QueueEntry(heatTrailer, filmId = heat), QueueEntry(roninTrailer, filmId = ronin)),
+		)
+
+		test("is the film of the trailer the player was on when it closed") {
+			filmAfterTrailers(queue, listOf(heatTrailer, roninTrailer), playerPosition = 1, films) shouldBe 1
+			filmAfterTrailers(queue, listOf(heatTrailer, roninTrailer), playerPosition = 0, films) shouldBe 0
+		}
+
+		test("is the last trailer's film when the player's place ran past the queue") {
+			filmAfterTrailers(queue, listOf(heatTrailer, roninTrailer), playerPosition = 2, films) shouldBe 1
+		}
+
+		test("is the queue entry itself when the server gives no film for it and it is on the page") {
+			val bare = ActionQueue(itemIds = listOf(ronin))
+			filmAfterTrailers(bare, listOf(ronin), playerPosition = 0, films) shouldBe 1
+		}
+
+		test("is null when the player played something else, has nothing, or the film isn't on the page") {
+			filmAfterTrailers(queue, listOf(UUID.randomUUID()), playerPosition = 0, films) shouldBe null
+			filmAfterTrailers(queue, emptyList(), playerPosition = -1, films) shouldBe null
+			val elsewhere = ActionQueue(listOf(heatTrailer), listOf(QueueEntry(heatTrailer, filmId = UUID.randomUUID())))
+			filmAfterTrailers(elsewhere, listOf(heatTrailer), playerPosition = 0, films) shouldBe null
+			filmAfterTrailers(ActionQueue(itemIds = listOf(heatTrailer)), listOf(heatTrailer), playerPosition = 0, films) shouldBe null
 		}
 	}
 
